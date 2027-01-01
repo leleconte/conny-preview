@@ -1,0 +1,31 @@
+name: Aggiorna catalogo pubblico
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 * * * *"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/sync-catalog.yml"
+      - "sync_catalog.py"
+permissions:
+  contents: write
+concurrency:
+  group: conny-catalog-sync
+  cancel-in-progress: false
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Leggi e valida le schede pubbliche
+        run: python3 sync_catalog.py
+      - name: Pubblica solo lo snapshot validato
+        run: |
+          git config user.name "Conny Catalog"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- inventory.json
+          git diff --cached --quiet && exit 0
+          git commit -m "Aggiorna inserzioni Contauto"
+          git push origin HEAD:main
