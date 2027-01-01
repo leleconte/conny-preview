@@ -157,3 +157,20 @@ html,body{height:100%;min-height:0;max-height:100%;overflow:hidden;overscroll-be
 #conny-chat-v2.tiny-viewport .name strong{font-size:18px}
 #conny-chat-v2.tiny-viewport #conny-input{max-height:68px}
 #conny-chat-v2.tiny-viewport .notice a{min-height:22px}
+
+/* iPhone editing mode: prioritise the actual conversation, not auxiliary controls. */
+#conny-chat-v2.editing-mobile .welcome .suggestions,#conny-chat-v2.editing-mobile .notice{display:none}
+#conny-chat-v2.editing-mobile .conny-head{padding-top:max(4px,env(safe-area-inset-top));padding-bottom:4px;gap:10px}
+#conny-chat-v2.editing-mobile .robo-scene{width:42px;height:42px;border-radius:14px}
+#conny-chat-v2.editing-mobile .name strong{font-size:20px}
+#conny-chat-v2.editing-mobile .name small{margin-top:3px;font-size:11px}
+#conny-chat-v2.editing-mobile .chat-area{padding-top:12px;padding-bottom:12px;gap:12px}
+#conny-chat-v2.editing-mobile .welcome .bubble{padding:10px 12px;line-height:1.45}
+#conny-chat-v2.editing-mobile .welcome .bubble br+br{display:none}
+#conny-chat-v2.editing-mobile .draft{padding-top:4px;padding-bottom:4px}
+#conny-chat-v2.editing-mobile .compose{padding:4px 5px 4px 12px;gap:8px}
+#conny-chat-v2.editing-mobile #conny-input{max-height:88px;padding:10px 0}
+/* The small grid must center the full robot instead of cropping its lower body. */
+#conny-chat-v2:is(.compact-viewport,.editing-mobile) .conny-robot{position:absolute;top:50%;left:50%;margin:0;transform:translate(-50%,-50%) scale(.67);animation:none}
+#conny-chat-v2.tiny-viewport .conny-robot{transform:translate(-50%,-50%) scale(.57)}
+#conny-chat-v2.tiny-viewport.editing-mobile #conny-input{max-height:68px}

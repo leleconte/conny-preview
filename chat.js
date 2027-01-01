@@ -3,6 +3,13 @@
   const root=document.getElementById('conny-chat-v2');
   const messages=root.querySelector('#conny-messages'),form=root.querySelector('#conny-form'),input=root.querySelector('#conny-input'),send=root.querySelector('#conny-send');
   let busy=false,speechTimer;
+  const mobileLayout=()=>matchMedia('(pointer:coarse)').matches||matchMedia('(max-width: 600px)').matches||(navigator.maxTouchPoints>0&&window.innerWidth<=1024);
+  function syncEditing(){
+    const anchor=nearEnd();
+    root.classList.toggle('editing-mobile',mobileLayout()&&document.activeElement===input);
+    resizeInput();
+    if(anchor)scroll();
+  }
   const el=(tag,cls,text)=>{const a=document.createElement(tag);if(cls)a.className=cls;if(text!==undefined)a.textContent=text;return a;};
   const scroll=()=>{messages.scrollTop=messages.scrollHeight;};
   const nearEnd=()=>Boolean(messages.scrollTop>0||messages.querySelector('.user'))&&messages.scrollHeight-messages.clientHeight-messages.scrollTop<48;
@@ -50,6 +57,8 @@
   }
   async function ask(q){
     q=q.trim().slice(0,2000);if(!q||busy)return;
+    // On touch phones, dismiss the keyboard after sending so the reply has the full screen.
+    if(mobileLayout()&&document.activeElement===input)input.blur();
     if(/[^\s@]+@[^\s@]+\.[^\s@]+|(?:\+?\d[ .-]?){8,}/.test(q)){clearInput();message('Per la tua privacy non inserire recapiti o dati personali nella chat.');return;}
     clearTimeout(speechTimer);root.classList.remove('speaking');root.classList.add('thinking');busy=true;send.disabled=true;clearInput();
     root.querySelector('#conny-suggestions')?.remove();
@@ -64,10 +73,12 @@
   window.addEventListener('pageshow',e=>{if(e.persisted)window.location.reload();});
   form.addEventListener('submit',e=>{e.preventDefault();ask(input.value);});
   input.addEventListener('input',resizeInput);
+  input.addEventListener('focus',syncEditing);
+  input.addEventListener('blur',syncEditing);
   input.addEventListener('keydown',e=>{
     if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();ask(input.value);}
   });
-  // Preserve the editing focus when tapping Send; do not programmatically refocus or pan.
+  // Avoid moving the button before the tap can submit; ask() then closes the mobile keyboard.
   send.addEventListener('pointerdown',e=>{if(document.activeElement===input)e.preventDefault();});
   root.querySelectorAll('[data-query]').forEach(b=>b.addEventListener('click',()=>ask(b.dataset.query)));
   // Visual viewport differs from the layout viewport on iOS when the keyboard opens.
@@ -84,7 +95,7 @@
     style.setProperty('--conny-height',height+'px');style.setProperty('--conny-top',top+'px');
     root.classList.toggle('compact-viewport',height<500);
     root.classList.toggle('tiny-viewport',height<300);
-    resizeInput();
+    syncEditing();
     if(anchor)scroll();
   }
   function queueResize(){if(!frame)frame=requestAnimationFrame(resize);}
