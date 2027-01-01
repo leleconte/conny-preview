@@ -3,11 +3,6 @@ on:
   workflow_dispatch:
   schedule:
     - cron: "17 * * * *"
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/sync-catalog.yml"
-      - "sync_catalog.py"
 permissions:
   contents: write
 concurrency:
@@ -16,7 +11,7 @@ concurrency:
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Leggi e valida le schede pubbliche
