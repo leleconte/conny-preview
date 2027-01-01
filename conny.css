@@ -114,3 +114,8 @@ body{display:block;min-height:100vh;min-height:100dvh}
 #conny-chat-v2 .conny-message{flex-shrink:0}
 @media(max-width:600px){#conny-chat-v2 .conny-head,#conny-chat-v2 .chat-area,#conny-chat-v2 .draft{padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right))}#conny-chat-v2 .conny-shell{height:100%;max-height:none}}
 @media(max-height:500px){#conny-chat-v2 .conny-head{padding-top:max(4px,env(safe-area-inset-top));padding-bottom:4px}#conny-chat-v2 .draft{padding-bottom:max(4px,env(safe-area-inset-bottom))}#conny-chat-v2 .chat-area{min-height:34px}}
+/* Individual public catalog listings, in the existing visual language. */
+#conny-chat-v2 .catalog-card{display:flex;flex-direction:column;gap:4px;padding:12px 14px;border:1px solid rgba(255,255,255,.18);border-radius:14px;min-width:0;width:100%;overflow-wrap:anywhere;box-sizing:border-box}
+#conny-chat-v2 .catalog-title{font-size:14px;font-weight:650}
+#conny-chat-v2 .catalog-version,#conny-chat-v2 .catalog-details{font-size:13px;line-height:1.45}
+#conny-chat-v2 .catalog-card .chat-link{align-self:flex-start;margin-top:3px}
