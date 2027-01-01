@@ -2,6 +2,7 @@
 Read-only requests, fixed origin, strict allowlist, bounded pagination, no bypass.
 """
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from urllib.parse import urlsplit, urljoin, unquote
 from urllib.request import Request, urlopen, HTTPRedirectHandler, build_opener
@@ -94,14 +95,34 @@ def main():
         if e.code not in (404,410):raise
         robots.parse([])
     if not robots.can_fetch(UA,CATALOG):raise RuntimeError('Catalogo non consentito da robots.txt')
-    delay=max(1,robots.crawl_delay(UA) or 1)
-    if delay>15:raise RuntimeError('Intervallo robots troppo elevato per la sincronizzazione')
+    # Respect the server's rate limit rather than attempting to bypass it.
+    # The previous 1s interval triggered HTTP 429 on page 3.
+    delay=max(35,robots.crawl_delay(UA) or 0)
+    if delay>45:raise RuntimeError('Intervallo robots troppo elevato per la sincronizzazione')
+    retried=False
+    def fetch_catalog(url):
+        nonlocal retried
+        try:return fetch(url)
+        except HTTPError as e:
+            if e.code!=429 or retried:raise
+            # At most ONE retry in the entire job, honoring Retry-After (seconds/date).
+            raw=(e.headers.get('Retry-After') or '').strip()
+            if raw.isdigit():wait=int(raw)
+            elif raw:
+                try:wait=max(0,(parsedate_to_datetime(raw)-datetime.now(timezone.utc)).total_seconds())
+                except (ValueError,TypeError,OverflowError):raise RuntimeError('Retry-After non valido; interruzione sicura') from e
+            else:wait=90
+            if wait>180:raise RuntimeError('Limite temporaneo del sito: riprovare al prossimo aggiornamento') from e
+            retried=True;wait=max(90,wait+1)
+            print(f'HTTP 429: attesa di {wait:.0f}s, un solo nuovo tentativo',flush=True)
+            time.sleep(wait)
+            return fetch(url)
     rows={};page=1;last=1
     while page<=last:
         if page>30:raise ValueError('Paginazione oltre il limite')
         u=CATALOG+('?page='+str(page) if page>1 else '')
         if not robots.can_fetch(UA,u):raise RuntimeError('Pagina non consentita')
-        time.sleep(delay);data,pages=parse(fetch(u))
+        time.sleep(delay);data,pages=parse(fetch_catalog(u))
         if not data:raise ValueError('Nessuna scheda: possibile cambio del sito')
         if any(r['id'] in rows for r in data):raise ValueError('Paginazione duplicata: snapshot non affidabile')
         rows.update((r['id'],r) for r in data);last=max([last,*pages]);print(f'Pagina {page}/{last}: {len(data)} schede')

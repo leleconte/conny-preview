@@ -119,3 +119,41 @@ body{display:block;min-height:100vh;min-height:100dvh}
 #conny-chat-v2 .catalog-title{font-size:14px;font-weight:650}
 #conny-chat-v2 .catalog-version,#conny-chat-v2 .catalog-details{font-size:13px;line-height:1.45}
 #conny-chat-v2 .catalog-card .chat-link{align-self:flex-start;margin-top:3px}
+
+/* Mobile keyboard: a single fixed chat frame, one independently scrolling conversation. */
+html,body{height:100%;min-height:0;max-height:100%;overflow:hidden;overscroll-behavior:none}
+#conny-chat-v2{position:fixed;top:var(--conny-top,0px);left:0;right:0;bottom:auto;height:100dvh;height:var(--conny-height,100dvh);min-height:0;max-height:none;isolation:isolate}
+#conny-chat-v2 .conny-shell{height:100%;min-height:0;max-height:none;display:flex;flex-direction:column}
+#conny-chat-v2 .conny-head,#conny-chat-v2 .draft{flex:0 0 auto}
+#conny-chat-v2 .chat-area{min-height:0;flex:1 1 0;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;scrollbar-gutter:stable}
+#conny-chat-v2 .draft{position:relative;z-index:2;background:#0a1623}
+#conny-chat-v2 .compose{align-items:flex-end}
+#conny-chat-v2 #conny-input{display:block;flex:1 1 0;min-width:0;width:100%;font:inherit;font-size:16px;line-height:1.4;color:#f8fbff;background:transparent;border:0;outline:0;resize:none;overflow-y:auto;min-height:44px;max-height:110px;padding:11px 1px 9px;margin:0;box-sizing:border-box;scrollbar-width:thin}
+#conny-chat-v2 #conny-input::placeholder{color:#9eb6c8;opacity:1}
+#conny-chat-v2 #conny-input:focus-visible{outline:0}
+#conny-chat-v2 .compose:focus-within{border-color:#7edaff}
+#conny-chat-v2 .send{width:44px;height:44px;align-self:flex-end}
+#conny-chat-v2 .catalog-card .chat-link{min-height:44px;align-items:center}
+@media(max-width:768px),(pointer:coarse){
+  #conny-chat-v2 #conny-input{font-size:16px;line-height:1.4;padding-top:10px;padding-bottom:10px}
+  #conny-chat-v2 .chat-area{scrollbar-gutter:auto}
+  #conny-chat-v2 .conny-message.user{max-width:90%}
+  #conny-chat-v2 .bubble{font-size:14px}
+  #conny-chat-v2 .suggestion{max-width:100%;min-height:44px;font-size:12px}
+  #conny-chat-v2 .chat-link{min-height:44px;align-items:center}
+  #conny-chat-v2 .draft{padding-bottom:max(8px,env(safe-area-inset-bottom))}
+}
+/* CSS height media rules alone miss the iOS keyboard: use actual visual viewport. */
+#conny-chat-v2.compact-viewport .conny-head{padding-top:max(4px,env(safe-area-inset-top));padding-bottom:4px;gap:10px}
+#conny-chat-v2.compact-viewport .robo-scene{width:45px;height:45px;border-radius:16px}
+#conny-chat-v2.compact-viewport .conny-robot{transform:scale(.7);animation:none}
+#conny-chat-v2.compact-viewport .name strong{font-size:20px}
+#conny-chat-v2.compact-viewport .name small{margin-top:3px}
+#conny-chat-v2.compact-viewport .chat-area{min-height:0;padding-top:10px;padding-bottom:10px;gap:12px}
+#conny-chat-v2.compact-viewport .draft{padding-bottom:4px}
+#conny-chat-v2.compact-viewport .notice{padding-top:2px}
+#conny-chat-v2.tiny-viewport .robo-scene{width:36px;height:36px}
+#conny-chat-v2.tiny-viewport .conny-robot{transform:scale(.57)}
+#conny-chat-v2.tiny-viewport .name strong{font-size:18px}
+#conny-chat-v2.tiny-viewport #conny-input{max-height:68px}
+#conny-chat-v2.tiny-viewport .notice a{min-height:22px}
