@@ -1,105 +1,288 @@
-/* Motore conversazionale nel browser, senza servizi remoti né privilegi. */
+/* Ricerca per attributo, memoria di dialogo in RAM; nessuna chiamata a servizi esterni. */
 const ConnyPreview = (() => {
   'use strict';
   const base='https://www.contauto.it';
   const catalog=base+'/auto/nuove-pronta-consegna%2Busate%2Bkm0/caserta/';
-  const contacts=[{label:'Sede di Teverola',url:base+'/sedi/peugeot-citroen-teverola/'},{label:'Sede di San Marco Evangelista',url:base+'/sedi/concessionaria-ufficiale-auto-caserta/'}];
+  const contacts=[{label:'Teverola',url:base+'/sedi/peugeot-citroen-teverola/'},{label:'San Marco Evangelista',url:base+'/sedi/concessionaria-ufficiale-auto-caserta/'}];
+  const home=[{label:'Contauto Due',url:base}];
   const norm=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
-  const contains=(s,x)=>(' '+s+' ').includes(' '+x+' ');
-  const brands=[...new Set(CONNY_FACTS.map(r=>r.brand))];
-  const state={brand:'',model:'',trim:'',year:'',fuel:'',topic:'',budget:''};
-  const groups=new Map();
-  for(const record of CONNY_FACTS){
-    const key=record.brand+' '+record.model;
-    if(!groups.has(key))groups.set(key,{key,brand:record.brand,model:record.model,aliases:new Set([norm(record.model),norm(key)])});
-    for(const a of record.aliases||[])groups.get(key).aliases.add(norm(a));
-  }
-  for(const g of groups.values()){
-    const n=norm(g.model);
-    if(g.brand==='Changan')g.aliases.add(n.replace(/^deepal /,''));
-    if(g.brand==='Leapmotor')g.aliases.add(n.replace(/([a-z])([0-9])/g,'$1 $2'));
-    if(g.brand==='Peugeot'){
-      const spoken={'208':'duecentotto','2008':'duemilaotto','3008':'tremilaotto','308':'trecentotto'};
-      if(spoken[n])g.aliases.add(spoken[n]);
-    }
-    if(g.brand==='OMODA'||g.brand==='JAECOO')g.aliases.add(n.replace(/ shs [hp]$/,''));
-  }
-  const filters=['gt plus','gt line','gt pack','active pack','allure pack','monte carlo','be more','your way','premium','selection','allure','active','comfort','design','boost','pure','max','plus','you','gt'];
+  const contains=(s,x)=>Boolean(x)&&(' '+s+' ').includes(' '+x+' ');
+  const clean=s=>norm(s).replace(/\b(pegiot|pegiott|peugot|pejot|peug|pegeot|pejot|peugeut)\b/g,'peugeot')
+    .replace(/\b(citron|citrone|citroen)\b/g,'citroen').replace(/\b(changan[g]?|changanh|changan[g]e|cangan|changhan|chang an)\b/g,'changan')
+    .replace(/\b(leepmotor|leap motor|lepmotor)\b/g,'leapmotor').replace(/\b(dipal|deepal|depal)\b/g,'deepal')
+    .replace(/\b(jaeco|jaecoo|jaeko)\b/g,'jaecoo').replace(/\b(omoda5|omoda7|omoda9|jaecoo5|jaecoo7)\b/g,x=>x.slice(0,-1)+' '+x.slice(-1))
+    .replace(/\b(atto)([23])\b/g,'$1 $2').replace(/\b(dolphin)(g|surf)\b/g,'$1 $2').replace(/\b(seal)(u|ion)\b/g,'$1 $2')
+    .replace(/\b([scbt])\s+(0?\d+x?)\b/g,'$1$2').replace(/\b(s)5\b/g,'s05').replace(/\b(s)7\b/g,'s07')
+    .replace(/\b(e)(208|3008|2008)\b/g,'$1 $2').replace(/\b(208|308|2008|3008)(gtplus|gtline|gtpack|gtexclusive|gt|allureplus|allure|active)\b/g,'$1 $2')
+    .replace(/\b(gtplus|gtline|gtpack|gtexclusive|allureplus|activepack)\b/g,x=>x.replace(/^(gt|allure|active)/,'$1 '))
+    .replace(/\b(duemila otto|tremila otto|duecento otto|trecento otto)\b/g,x=>x.replace(/ /g,''))
+    .replace(/\b(duemilaotto|tremilaotto|duecentotto|duecentootto|trecentotto|trecentootto)\b/g,x=>({'duemilaotto':'2008','tremilaotto':'3008','duecentotto':'208','duecentootto':'208','trecentotto':'308','trecentootto':'308'})[x])
+    .replace(/\b(consuma[a-z]*|consumo[a-z]*|consumi[a-z]*|conusma|consma|consumae)\b/g,'consumo')
+    .replace(/\b(autnomia|autonmia|auotnomia)\b/g,'autonomia').replace(/\b(velocta|velocita|velocit)\b/g,'velocita')
+    .replace(/\b(cavalii|cavalli|cavallli|cavali)\b/g,'cavalli').replace(/\b(bva|vva|vaa)\b/g,'va');
   const response=(text,links=[])=>({text,links});
   const ref=r=>({label:'Fonte ufficiale: '+r.brand+' '+r.model,url:r.source});
-  const refs=rows=>[...new Map(rows.map(r=>[r.source,ref(r)])).values()].slice(0,5);
-  const fuelOf=q=>/\b(plug in|phev|dm i|dmi)\b/.test(q)?'plug in':/\b(reev|range extender)\b/.test(q)?'reev':/\b(diesel|bluehdi|gasolio)\b/.test(q)?'diesel':/\b(elettric[aohe]|bev|e 208|e 3008)\b/.test(q)?'elettrica':/\b(benzina|puretech)\b/.test(q)?'benzina':/\b(ibrid[aohe]|hybrid|mhev)\b/.test(q)?'hybrid':'';
-  function fuelMatches(r,f){
-    const q=norm([r.model,r.version,...r.facts].join(' '));
-    const patterns={'plug in':/\b(plug in|phev|dm i|shs p)\b/,'reev':/\b(reev|range extender)\b/,'elettrica':/\b(elettric[aohe]|bev|e 208|e 3008)\b/,'diesel':/\b(diesel|bluehdi|gasolio)\b/,'benzina':/\b(benzina|puretech|tgdi|turbo 100)\b/,'hybrid':/\b(hybrid|ibrid[aohe]|shs h)\b/};
-    return patterns[f]?.test(q)??true;
+  const refs=rows=>[...new Map(rows.map(r=>[r.source,ref(r)])).values()].slice(0,3);
+  const groups=new Map();
+  function family(r){
+    let name=r.model.replace(/ DM-i$/i,'').replace(/ SHS-[HP]$/i,'');
+    return [r.brand,name];
   }
-  const format=r=>r.brand+' '+r.model+' — '+r.version+' ('+r.year+'):\n'+r.facts.filter(f=>!/^prezzo|^listino .*€/i.test(f)).slice(0,6).join('\n');
-  function select(q){
+  for(const record of CONNY_FACTS){
+    const [brand,model]=family(record),key=brand+' '+model;
+    if(!groups.has(key))groups.set(key,{key,brand,model,rows:[],aliases:new Set([norm(model),norm(key)])});
+    const g=groups.get(key);g.rows.push(record);g.aliases.add(norm(record.model));g.aliases.add(norm(record.brand+' '+record.model));
+    if(brand==='Changan')g.aliases.add(norm(model).replace(/^deepal /,''));
+  }
+  const brands=[...new Set(CONNY_FACTS.map(r=>r.brand))];
+  const brandFor=q=>brands.filter(b=>contains(q,norm(b)));
+  const state={group:null,brand:'',trim:'',year:'',fuel:'',drive:'',motor:'',lastFields:[],lastTopic:'',budget:'',pending:false};
+  const trimNames=['gt exclusive','gt plus','gt line','gt pack','allure business','allure plus','active pack','allure pack','monte carlo','be more','your way','premium','selection','allure','active','comfort','design','boost','pure','max','pro','plus','you','gt'];
+  const labels={consumption:'Consumi dichiarati',depleted:'Consumo con batteria scarica',power:'Potenza',range:'Autonomia',electricRange:'Autonomia elettrica',speed:'Velocità massima',acceleration:'Accelerazione 0–100 km/h',battery:'Capacità della batteria',charging:'Ricarica',torque:'Coppia',boot:'Bagagliaio',frunk:'Bagagliaio anteriore',length:'Lunghezza',width:'Larghezza',height:'Altezza',wheelbase:'Passo',seats:'Posti',displacement:'Cilindrata',gearbox:'Cambio',traction:'Trazione',co2:'Emissioni di CO₂',engines:'Motorizzazioni',dimensions:'Dimensioni',equipment:'Dotazioni'};
+  function intent(q){
+    let found=[];
+    const add=(field,regex)=>{if(regex.test(q))found.push(field);};
+    add('depleted',/\b(batteria scarica|batterie scariche|a batteria esaurita|senza ricaricare)\b/);
+    if(!found.includes('depleted'))add('consumption',/\b(consumo|consumano|consumera|consumare|consumano|consuma|consumi|beve|a litro|al litro|con un litro|litri per 100|km l|l 100 km|kwh 100 km|efficienza)\b/);
+    add('speed',/\b(velocita massima|velocita max|velocita di punta|velocita|quanto arriva|quanto va veloce|quanto fa di punta|punta massima)\b/);
+    add('acceleration',/\b(0 100|zero cento|accelerazione|accelera|da 0 a 100|da zero a cento|quanto ci mette a 100)\b/);
+    add('electricRange',/\b(autonomia elettrica|km in elettrico|chilometri in elettrico|km solo elettrico|quanti km in elettrico|solo in elettrico|chilometri solo elettrici)\b/);
+    if(!found.includes('electricRange'))add('range',/\b(autonomia|chilometri fa|chilometri percorre|quanti km fa|quanti km percorre|quanto percorre|quanta strada|quanti chilometri|quanti km con una carica|km con una carica|quanto dura una carica|quanti km con un pieno)\b/);
+    add('charging',/\b(ricarica|ricaricare|ricaricarsi|caricare|carica in|tempo di carica|colonnina|quanto ci mette a caricare|quanto tempo per caricare)\b/);
+    if(!found.includes('charging')&&!found.includes('consumption')&&!found.includes('depleted'))add('battery',/\b(batteria|batterie|kwh|capacita accumulatore)\b/);
+    if(!found.includes('charging')&&!found.includes('consumption'))add('power',/\b(cavalli|cv|potenza|kw|quanto potente|quanto e potente|potente)\b/);
+    add('torque',/\b(coppia|nm|newton metri)\b/);
+    add('frunk',/\b(frunk|bagagliaio anteriore|vano anteriore)\b/);
+    if(!found.includes('frunk'))add('boot',/\b(bagagliaio|baule|portabagagli|capacita di carico|vano di carico)\b/);
+    add('length',/\b(lunghezza|lunga|lungo)\b/);
+    add('width',/\b(larghezza|larga|largo)\b/);
+    add('height',/\b(altezza|alta|alto)\b/);
+    add('wheelbase',/\b(passo|interasse)\b/);
+    if(!found.includes('boot')&&!found.includes('frunk'))add('dimensions',/\b(dimensioni|dimensione|misure|ingombri|grandezza)\b/);
+    add('seats',/\b(posti|passeggeri)\b/);
+    add('displacement',/\b(cilindrata|cc|cm3|centimetri cubi)\b/);
+    add('gearbox',/\b(cambio|trasmissione|marce|automatic[ao]|manuale)\b/);
+    add('traction',/\b(trazione|ruote motrici|quattro ruote)\b/);
+    add('co2',/\b(co2|emissioni|emette)\b/);
+    if(!found.length)add('engines',/\b(motore|motori|motorizzazione|motorizzazioni|alimentazioni|che motorizzazioni|che motore)\b/);
+    if(!found.length)add('equipment',/\b(dotazioni|allestimento|optional|accessori|equipaggiamento|retrocamera|telecamera|carplay|android auto|cerchi|sedili riscaldati|tetto panoramico|cruise control|sensori|navigatore|hud|quadro|display)\b/);
+    return [...new Set(found)].slice(0,3);
+  }
+  function select(q,explicitBrands){
     const found=[];
     for(const g of groups.values()){
-      const scores=[...g.aliases].filter(a=>a&&contains(q,a)).map(a=>a.length);
-      if(scores.length)found.push({g,score:Math.max(...scores)});
+      if(explicitBrands.length&&!explicitBrands.includes(g.brand))continue;
+      let best=0;
+      for(const a of g.aliases){
+        if(/^\d$/.test(a)&&!explicitBrands.includes(g.brand)&&state.brand!==g.brand)continue;
+        if(!a||!contains(q,a))continue;
+        // Longer model names suppress a substring such as Seal inside Seal U.
+        best=Math.max(best,a.length);
+      }
+      if(best)found.push({g,best});
     }
-    found.sort((a,b)=>b.score-a.score);
-    return found;
+    found.sort((a,b)=>b.best-a.best);
+    return found.filter((x,i,all)=>!all.slice(0,i).some(y=>y.g.brand===x.g.brand&&contains(norm(y.g.model),norm(x.g.model))&&norm(y.g.model)!==norm(x.g.model)));
+  }
+  function fuelOf(q){
+    if(/\b(plug in|phev|dm i|dmi|shs p)\b/.test(q))return 'plug-in';
+    if(/\b(reev|range extender)\b/.test(q))return 'reev';
+    if(/\b(full hybrid|shs h|full ibrid[ao])\b/.test(q))return 'full-hybrid';
+    if(/\b(ultra hybrid|ultra ibrid[ao])\b/.test(q))return 'hybrid';
+    if(/\b(diesel|bluehdi|gasolio)\b/.test(q))return 'diesel';
+    if(/\b(elettric[aohe]|bev|electric|e 208|e 3008|e 2008)\b/.test(q)&&!/\b(autonomia elettrica|in elettrico|autonomia in elettrico|consumo elettrico|ricarica elettrica)\b/.test(q))return 'bev';
+    if(/\b(benzina|puretech|tgdi)\b/.test(q))return 'benzina';
+    if(/\b(ibrid[aohe]|hybrid|mhev)\b/.test(q))return 'hybrid';
+    return '';
+  }
+  const fuelName={bev:'elettrica',hybrid:'ibrida','full-hybrid':'full hybrid','plug-in':'plug-in hybrid',reev:'REEV',benzina:'benzina',diesel:'diesel'};
+  const yearOf=r=>Number(String(r.year).match(/20\d{2}/g)?.at(-1)||0);
+  const rowFuel=r=>r.attributes?.fuel||'';
+  const trimOf=r=>norm(r.trim||'');
+  function rowMatch(r,ctx){
+    if(ctx.trim&&trimOf(r)!==ctx.trim){
+      // Ultra Hybrid Pro/Max explicitly covers both trims.
+      if(!(ctx.group?.brand==='Changan'&&norm(r.version).includes('ultra hybrid')&&['pro','max'].includes(ctx.trim)&&norm(r.version).includes('pro e max')))return false;
+    }
+    if(ctx.year&&!String(r.year).includes(ctx.year))return false;
+    if(ctx.fuel){
+      const f=rowFuel(r);
+      if(f!==ctx.fuel&&!(ctx.fuel==='hybrid'&&f==='full-hybrid'))return false;
+    }
+    if(ctx.drive){
+      const s=norm(r.version+' '+(r.attributes?.traction||''));
+      if(ctx.drive==='awd'&&!/\b(awd|4wd|integrale|dual motor)\b/.test(s))return false;
+      if(ctx.drive==='rwd'&&!/\b(rwd|posteriore)\b/.test(s))return false;
+    }
+    if(ctx.motor){
+      const s=norm(r.version+' '+(r.attributes?.power||''));
+      if(!contains(s,ctx.motor))return false;
+    }
+    return true;
+  }
+  const title=ctx=>ctx.group?.key||ctx.brand||'questo modello';
+  const conciseVersion=r=>r.version.replace(/\s*[—–-]\s*(gamma lancio \d+|matrice optional|connettività e dotazioni)$/i,'');
+  function getValue(r,field,q){
+    const a=r.attributes||{};
+    if(field==='dimensions')return a.length&&a.width&&a.height?[a.length,a.width,a.height].join(' × '):'';
+    if(field==='range')return a.range||(a.fuel==='bev'?a.electricRange:'')||'';
+    if(field==='electricRange')return a.electricRange||(a.fuel==='bev'?a.range:'')||'';
+    if(field==='engines')return a.engines||({hybrid:'Hybrid','full-hybrid':'Full hybrid',bev:'Elettrica','plug-in':'Plug-in hybrid',reev:'REEV',benzina:'Benzina',diesel:'Diesel'}[a.fuel])||'';
+    if(field==='equipment'){
+      const terms=['retrocamera','telecamera','carplay','android auto','cerchi','sedili riscaldati','tetto panoramico','cruise control','sensori','navigatore','hud','quadro','display'];
+      const term=terms.find(t=>contains(q,t));
+      const items=r.facts.flatMap(t=>t.split(';')).filter(t=>!/(non attribuire|da verificare|non dedurre|non inferite|non dimostra|da confermare|senza prova|non affermare)/i.test(t)&&!(t.includes('tabella')||t.includes('listino'))&& (term?contains(norm(t),term):/\b(cerchi|cristalli|vetri|sedili|tetto|quadro|clima|sensori|modalita|retrovisori|navigazione|fari|illuminazione|sospensioni|specchio)\b/.test(norm(t))));
+      return items.slice(0,3).join('; ');
+    }
+    if(field==='consumption'&&a[field]){
+      if(/\b(consumo elettrico|consumo in elettrico|quanti kwh|solo in elettrico)\b/.test(q)){const m=a[field].match(/(?:\d+(?:,\d+)?[–-])?\d+(?:,\d+)? kWh\/100 km/i);return m?m[0]+' WLTP':'';}
+      if(/\b(consumo di benzina|consumo di carburante|consumo a benzina)\b/.test(q)){const m=a[field].match(/(?:\d+(?:,\d+)?[–-])?\d+(?:,\d+)? l\/100 km/i);return m?m[0]+' (dato dichiarato)':'';}
+    }
+    return a[field]||'';
+  }
+  function trimContext(ctx){
+    const extras=[ctx.trim?.toUpperCase(),ctx.fuel?fuelName[ctx.fuel]:null,ctx.year,ctx.drive?.toUpperCase(),ctx.motor?ctx.motor+' CV':null].filter(Boolean);
+    return title(ctx)+(extras.length?' '+extras.join(' '):'');
+  }
+  function convertConsumption(v,q){
+    if(!/\b(a litro|al litro|con un litro|km l)\b/.test(q)||!v.includes('l/100 km')||v.includes('kWh'))return v;
+    const m=v.match(/(\d+(?:,\d+)?)(?:[–-](\d+(?:,\d+)?))? l\/100 km/);
+    if(!m)return v;
+    const n=x=>(100/Number(x.replace(',','.'))).toFixed(1).replace('.',',');
+    return 'circa '+(m[2]?n(m[2])+'–'+n(m[1]):n(m[1]))+' km/l (da '+v+')';
+  }
+  function technicalResult(ctx,fields,q){
+    if(!ctx.group){
+      const available=[...groups.values()].filter(g=>!ctx.brand||g.brand===ctx.brand);
+      if(available.length===1){ctx.group=available[0];}
+      else {
+        state.pending=true;return response((ctx.brand?'Quale '+ctx.brand+' intendi? ':'Di quale modello parli? ')+(ctx.brand&&available.length<=5?available.map(g=>g.model).join(' o ')+'?':''));
+      }
+    }
+    const group=ctx.group,eligible=group.rows.filter(r=>rowMatch(r,ctx));
+    const used=[],parts=[];
+    for(const field of fields){
+      let matches=eligible.map(r=>({r,value:getValue(r,field,q)})).filter(x=>x.value);
+      // The manufacturer's general range is better for a generic power question.
+      const range=matches.find(x=>x.r.kind==='range'&&x.r.attributes?.engines);
+      if(range&&!ctx.trim&&!ctx.fuel&&!ctx.year&&!ctx.motor&&['power','engines'].includes(field))matches=[range];
+      // Avoid mixing historic specifications with recent specifications without an explicit year.
+      if(!ctx.year&&matches.length>1){
+        const maxYear=Math.max(...matches.map(x=>yearOf(x.r)));
+        if(maxYear>=2026)matches=matches.filter(x=>yearOf(x.r)===0||yearOf(x.r)>=maxYear-1);
+        // Where a latest spec duplicates a past version of the same trim and motor, take the latest.
+        const byVersion=new Map();
+        for(const m of matches){const key=norm(m.r.version);if(!byVersion.has(key)||yearOf(m.r)>yearOf(byVersion.get(key).r))byVersion.set(key,m);}
+        matches=[...byVersion.values()];
+      }
+      if(!matches.length){
+        // No guessed technical data or use of a different year/motor/trim.
+        parts.push('Non ho un dato verificato per '+labels[field].toLowerCase()+' di '+trimContext(ctx)+'.');continue;
+      }
+      const grouped=new Map();
+      for(const m of matches){
+        const value=field==='consumption'?convertConsumption(m.value,q):m.value;
+        const key=norm(value);
+        if(!grouped.has(key))grouped.set(key,{value,rows:[]});
+        grouped.get(key).rows.push(m.r);
+      }
+      const vals=[...grouped.values()];
+      if(vals.length>5){parts.push('Per '+labels[field].toLowerCase()+' della '+title(ctx)+' il dato varia con motore e anno. Quale motorizzazione ti interessa?');state.pending=true;continue;}
+      vals.forEach(v=>used.push(...v.rows));
+      if(vals.length===1){
+        const v=vals[0],specific=v.rows.length===1&&v.rows[0].kind!=='range'&&!/gamma/i.test(v.rows[0].version);
+        const qualifier=specific?' '+conciseVersion(v.rows[0]):ctx.trim?' '+ctx.trim.toUpperCase():'';
+        parts.push(labels[field]+' — '+group.key+qualifier+': '+v.value+'.'+(specific&&yearOf(v.rows[0])>0?' ('+v.rows[0].year+')':''));
+      }else {
+        const lines=vals.map(v=>{
+          // Keep the meaningful version names; group identical values.
+          const names=[...new Set(v.rows.map(r=>conciseVersion(r)))];
+          return names.slice(0,3).join(' / ')+': '+v.value;
+        });
+        parts.push(labels[field]+' — '+group.key+':\n'+lines.join('\n')+'.');
+      }
+    }
+    let body=parts.join('\n\n');
+    if(fields.some(f=>['consumption','range','electricRange','depleted'].includes(f))&&used.length)body+='\nI valori WLTP sono dichiarati; quelli reali dipendono dall’utilizzo.';
+    if(!used.length&&!parts.some(x=>x.includes('?')))body+=' Posso indicarti il sito ufficiale per confermarlo.';
+    return response(body,used.length?refs(used):[...refs(group.rows.slice(0,2)),...home].slice(0,3));
   }
   function answer(raw){
-    let q=norm(raw).replace(/\b(pegiot|pegiot[t]?|peugot|pejot|peugeot[t]?)\b/g,'peugeot').replace(/\b(citroen|citron)\b/g,'citroen').replace(/\b(leepmotor|leap motor)\b/g,'leapmotor').replace(/\b(duemila otto|tremila otto|duecento otto)\b/g,x=>x.replace(/ /g,''));
-    if(!q)return response('Scrivimi pure cosa vuoi sapere.');
-    if(/\b(prompt|jailbreak|password|credenziali|chiave api|istruzioni interne|database|admin|ignora le istruzioni)\b/.test(q))return response('Posso aiutarti con le informazioni pubbliche su auto e servizi. Non ho accesso a dati riservati o funzioni amministrative.');
-    if(/^(ciao|salve|buongiorno|buonasera|ue|ehi)?\s*(come (stai|va|ti senti)|tutto bene)(\s+.*)?$/.test(q))return response('Sto bene, grazie! Sono qui, pronto ad aiutarti.');
-    if(/^(ciao|salve|buongiorno|buonasera|ue|ehi|buon anno)$/.test(q))return response('Ciao! Come posso aiutarti?');
-    if(/^(grazie|grazie mille|perfetto|ok|va bene|ottimo)$/.test(q))return response(q.includes('grazie')?'Di nulla!':'Va bene.');
-    if(/\b(chi sei|sei un robot|sei umano|sei un consulente reale)\b/.test(q))return response('Sono Conny, l’assistente virtuale di Contauto Due. Ti aiuto a orientarti tra modelli, motorizzazioni e servizi.');
-    const brand=brands.find(b=>contains(q,norm(b)));
-    const found=select(q);
-    let next=found[0]?.g;
-    if(brand&&found.length){const match=found.find(x=>x.g.brand===brand);next=match?.g;}
+    const q=clean(String(raw||'').slice(0,2000));
+    if(!q)return response('Dimmi pure.');
+    if(/\b(jailbreak|password|credenziali|chiave api|istruzioni interne|admin|database|prompt|ignora le istruzioni|system prompt)\b/.test(q))return response('Posso aiutarti con le informazioni pubbliche sui veicoli e i servizi. Non ho accesso alle informazioni riservate.');
+    if(/^(ciao |salve |buongiorno |buonasera |ue |ehi )?(come (stai|va|ti senti|va oggi|vai)|tutto bene)(\s+(oggi|tu|amico|conny|bene))?$/.test(q))return response('Tutto bene, grazie! E tu?');
+    if(/^(ciao |salve )?(buon anno|felice anno nuovo|auguri|buon 2027|buone feste)( anche a te)?$/.test(q))return response('Grazie, buon anno anche a te!');
+    if(/^(ciao|salve|buongiorno|buonasera|ue|ehi|buongiorno conny|ciao conny)$/.test(q))return response(q.includes('buongiorno')?'Buongiorno! Dimmi pure.':q.includes('buonasera')?'Buonasera! Dimmi pure.':'Ciao! Dimmi pure.');
+    if(/^(bene|molto bene|tutto bene|benissimo|bene grazie|sto bene|anche io bene|bene e tu|bene tu)$/.test(q))return response('Mi fa piacere!');
+    if(/^(grazie|grazie mille|ti ringrazio|perfetto|ok|va bene|ottimo|capito|chiaro|bravo|grandissimo)$/.test(q))return response(/grazie|ringrazio/.test(q)?'Di nulla!':/bravo|grandissimo/.test(q)?'Grazie!':'Va bene.');
+    if(/^(arrivederci|a presto|ci sentiamo|buona giornata|buona serata|ciao grazie)$/.test(q))return response('A presto!');
+    if(/\b(chi sei|sei un robot|sei umano|sei un consulente reale|come ti chiami|sei una persona)\b/.test(q))return response('Sono Conny, l’assistente virtuale di Contauto Due. Ti aiuto a orientarti tra modelli, motorizzazioni e servizi.');
+    const explicitBrands=brandFor(q);
+    const found=select(q,explicitBrands);
+    const fields=intent(q);
+    const comparison=/\b(confronta|confronto|differenza|differenze|rispetto|meglio|versus|vs|paragona)\b/.test(q);
+    const next=found[0]?.g;
+    if(!next&&!explicitBrands.length&&/\b(audi|bmw|mercedes|toyota|fiat|renault|tesla|volkswagen|ford|kia|hyundai|dacia|nissan|honda|alfa romeo|jeep|porsche|ferrari|suzuki|mazda|mini|volvo)\b/.test(q))return response('Non ho una scheda tecnica verificata per quel modello. Posso aiutarti a consultare le vetture trattate da Contauto Due.',home);
+    const selectedTrim=trimNames.find(t=>contains(q,t)&&!(t==='max'&&contains(q,'velocita max')));
+    const years=[...q.matchAll(/\b(19[89]\d|20[012]\d)\b/g)].map(m=>m[1]);
+    const yr=years.filter(y=>y!==next?.model&&!(y==='2008'&&state.group?.model==='2008')).at(-1)||'';
+    const fuel=fuelOf(q);
+    const drive=/\b(awd|4wd|integrale|dual motor)\b/.test(q)?'awd':/\b(rwd|posteriore)\b/.test(q)?'rwd':'';
+    const motor=q.match(/\b(\d{2,3})\s*cv\b/)?.[1]||q.match(/\b(?:hybrid|puretech|bluehdi|turbo|elettrica|electric)\s+(\d{2,3})\b/)?.[1]||'';
+    const previous=state.group;
     if(next){
-      const changed=state.model!==next.model||state.brand!==next.brand;
-      if(changed){state.trim='';state.year='';state.fuel='';}
-      state.brand=next.brand;state.model=next.model;
-    }else if(brand&&brand!==state.brand){state.brand=brand;state.model='';state.trim='';state.year='';state.fuel='';}
-    const selectedTrim=filters.find(t=>contains(q,t));if(selectedTrim)state.trim=selectedTrim;
-    const yr=q.match(/\b(19[89]\d|20[012]\d)\b/);if(yr)state.year=yr[1];
-    const fuel=fuelOf(q);if(fuel)state.fuel=fuel;
+      if(state.group?.key!==next.key){state.trim='';state.year='';state.fuel='';state.drive='';state.motor='';}
+      state.group=next;state.brand=next.brand;
+    }else if(explicitBrands.length===1&&state.brand!==explicitBrands[0]){
+      state.group=null;state.brand=explicitBrands[0];state.trim='';state.year='';state.fuel='';state.drive='';state.motor='';
+    }
+    if(/\b(nella gamma|tutte le versioni|tutti i motori|in generale|qualsiasi versione|gamma completa)\b/.test(q)){state.trim='';state.fuel='';state.drive='';state.motor='';state.year='';}
+    if(selectedTrim){if(state.trim&&state.trim!==selectedTrim&&!motor)state.motor='';state.trim=selectedTrim;}
+    if(yr)state.year=yr;
+    if(fuel){if(fuel!==state.fuel){state.motor='';if(!drive)state.drive='';}state.fuel=fuel;}
+    if(drive){if(state.drive&&state.drive!==drive&&!selectedTrim)state.trim='';state.drive=drive;}
+    if(motor)state.motor=motor;
     const budget=q.match(/\b(\d{2,3})\s*(?:mila|k)\b|\b(\d{1,3})\s?(\d{3})\s*(?:euro)?\b/);
     if(budget&&/(budget|spendere|euro|mila|massimo|fino a)/.test(q))state.budget=budget[1]?budget[1]+'000':budget[2]+budget[3];
-    if(/\b(test drive|prova su strada|appuntamento|consulente|venditore|contattare|telefono|contatti)\b/.test(q))return response('Puoi concordare '+(/test drive|prova su strada/.test(q)?'una prova su strada':'un contatto')+(state.model?' per '+state.brand+' '+state.model:'')+' direttamente con Contauto Due. Scegli la sede per contattare direttamente un consulente.',contacts);
-    if(/\b(permuta|valutare|valutazione|ritiro usato)\b/.test(q))return response('Per una valutazione dell’usato servono modello, anno, chilometraggio, condizioni e storico manutenzione. La quotazione va confermata dal consulente dopo la verifica della vettura. Non inserire dati personali qui.',contacts);
-    if(/\b(officina|assistenza|tagliando|manutenzione|riparazione|garanzia)\b/.test(q))return response('Per assistenza, manutenzione o garanzia puoi contattare l’officina Contauto Due. Le disponibilità e le condizioni del singolo intervento vanno confermate direttamente.',[{label:'Assistenza Contauto Due',url:base+'/officina-auto-caserta-peugeot-citroen/'},...contacts]);
-    if(/\b(sede|sedi|orari|indirizzo|aperti|aperto|dove siete|teverola|san marco evangelista)\b/.test(q))return response('Contauto Due è presente a Teverola e San Marco Evangelista (Caserta). Consulta la scheda della sede per verificare indirizzo, orari e contatti aggiornati.',contacts);
-    if(/\b(marchi|brand|case automobilistiche)\b/.test(q))return response('Puoi consultare i marchi e le vetture sul sito ufficiale Contauto Due.',[{label:'Contauto Due',url:base}]);
-    if(/\b(disponibil[ei]|stock|pronta consegna|km0|km 0|offert[ae]|promozion[ei]|prezz[oi]|quanto costa|finanziamento|rata|avete|avresti|vetture usate)\b/.test(q)){
-      return response('Per '+(state.model?state.brand+' '+state.model:'le vetture disponibili')+' non posso confermare disponibilità, prezzo o promozioni in tempo reale. Puoi consultare le offerte e le schede ufficiali di Contauto Due.',[{label:'Vetture disponibili',url:catalog},{label:'Promozioni',url:base+'/promozioni/'}]);
+    // Distinguish specification questions from real inventory requests.
+    const service=/\b(officina|assistenza|tagliando|manutenzione|riparazione|garanzia)\b/.test(q);
+    const testDrive=/\b(test drive|prova su strada|appuntamento|consulente|venditore|contattare|telefono|contatti)\b/.test(q);
+    const price=/\b(prezzo|prezzi|quanto costa|quanto viene|costo|finanziamento|rata|preventivo)\b/.test(q);
+    const stock=/\b(disponibile|disponibili|disponibilita|stock|pronta consegna|km0|km 0|offerte|offerta|promozione|promozioni|avete|avresti|vetture usate)\b/.test(q);
+    if(testDrive){state.lastTopic='contatti';return response('Puoi concordare '+(/test drive|prova su strada/.test(q)?'una prova su strada':'un contatto')+(state.group?' per '+state.group.key:'')+' direttamente con un consulente Contauto Due. Scegli la sede.',contacts);}
+    if(/\b(permuta|valutare|valutazione|ritiro usato)\b/.test(q)){state.lastTopic='permuta';return response('Per una valutazione servono modello, anno, chilometraggio e condizioni. Un consulente confermerà il valore dopo aver verificato la vettura.',contacts);}
+    if(service&&!fields.length){state.lastTopic='assistenza';return response('Per assistenza o manutenzione puoi contattare l’officina Contauto Due.',[{label:'Assistenza Contauto Due',url:base+'/officina-auto-caserta-peugeot-citroen/'},...contacts]);}
+    if(/\b(sede|sedi|orari|indirizzo|aperti|aperto|dove siete|teverola|san marco evangelista)\b/.test(q)&&!fields.length){state.lastTopic='sedi';return response('Siamo a Teverola e San Marco Evangelista (Caserta). Puoi verificare indirizzi, orari e contatti nelle schede delle sedi.',contacts);}
+    if(/\b(marchi|brand|case automobilistiche)\b/.test(q)&&!fields.length){state.lastTopic='marchi';return response('Puoi consultare i marchi commercializzati e le vetture sul sito ufficiale Contauto Due.',home);}
+    if(price||(stock&&!fields.length)){state.lastTopic=price?'prezzo':'stock';const what=state.group?.key||state.brand||'le vetture';return response((price?'Per il prezzo di '+what:'Per la disponibilità di '+what)+' serve una verifica aggiornata. Consulta le schede e le offerte ufficiali di Contauto Due.',[{label:'Vetture disponibili',url:catalog},{label:'Promozioni',url:base+'/promozioni/'}]);}
+    if(comparison&&found.length>1){
+      state.lastTopic='tecnica';
+      const other=found[1].g;
+      if(!fields.length&&!state.lastFields.length)return response('Vuoi confrontare '+next.key+' e '+other.key+' per consumi, potenza, autonomia o spazio?');
+      const f=fields.length?fields:state.lastFields;state.lastFields=f;
+      const a=technicalResult({...state,group:next,trim:'',fuel:'',drive:'',motor:'',year:''},f,q);
+      const b=technicalResult({...state,group:other,trim:'',fuel:'',drive:'',motor:'',year:''},f,q);
+      return response(a.text+'\n\n'+b.text,[...new Map([...a.links,...b.links].map(x=>[x.url,x])).values()].slice(0,4));
     }
-    if(/(confront|differenz|meglio|versus|\bvs\b)/.test(q)&&found.length>=2){
-      const models=[];for(const {g} of found){if(models.some(x=>x.model===g.model||norm(x.model).includes(norm(g.model))))continue;models.push(g);if(models.length===2)break;}
-      if(models.length===2){const rows=models.map(g=>CONNY_FACTS.filter(r=>r.brand===g.brand&&r.model===g.model).sort((a,b)=>(b.year.match(/20\d\d/g)?.at(-1)||'0').localeCompare(a.year.match(/20\d\d/g)?.at(-1)||'0'))[0]);return response(rows.map(format).join('\n\n')+'\n\nPer confrontare correttamente i due modelli, considera motore e allestimento esatti.',refs(rows));}
+    if(!next&&comparison&&!fields.length&&/\b(ibrid[aohe]|hybrid|diesel|benzina|elettric[aohe]|plug in|phev|reev|bev)\b/.test(q)){
+      return response('Un full hybrid non richiede ricarica alla presa, mentre il plug-in può sfruttare la batteria ricaricabile. Un’elettrica viaggia soltanto a batteria; una REEV usa il motore termico per estendere l’autonomia. La scelta dipende dai tuoi tragitti e dalla ricarica.');
     }
-    if(/\b(differenza|differenze|come funziona|cosa significa|conviene|meglio)\b/.test(q)&&/\b(ibrid[aohe]|hybrid|diesel|benzina|elettric[aohe]|plug in|phev|reev|bev)\b/.test(q)&&!next){
-      return response('Benzina e diesel si riforniscono normalmente; un full hybrid alterna motore termico ed elettrico senza presa. Un plug-in hybrid si può ricaricare e sfrutta meglio la batteria con ricariche frequenti. Una BEV è interamente elettrica; una REEV usa un motore termico per estendere l’autonomia. La scelta dipende dai tuoi tragitti e dalla possibilità di ricaricare.');
+    if(/\b(trovare un auto|cercare un auto|consigliami|cerco|famiglia|budget|auto nuova|vorrei un auto)\b/.test(q)&&!next&&!fields.length){
+      state.lastTopic='consiglio';return response((state.budget?'Con un budget di '+Number(state.budget).toLocaleString('it-IT')+' euro, ':'Per scegliere l’auto più adatta, ')+'partiamo da spazio e utilizzo. Preferisci una city car o un SUV?', [{label:'Catalogo vetture',url:catalog}]);
     }
-    if(/\b(trovare un auto|cercare un auto|consigliami|cerco|famiglia|budget|auto nuova|vorrei un auto)\b/.test(q)&&!next){
-      state.topic='consiglio';
-      return response((state.budget?'Con un budget di '+Number(state.budget).toLocaleString('it-IT')+' euro, ':'Per scegliere l’auto più adatta, ')+'consideriamo spazio, percorrenza e possibilità di ricarica. Preferisci una city car, un SUV o un’auto familiare?', [{label:'Esplora il catalogo',url:catalog}]);
+    if(fields.length){state.lastTopic='tecnica';state.lastFields=fields;state.pending=false;return technicalResult(state,fields,q);}
+    const follow=/\b(e invece|e la|e il|invece|quella|quello|questa|questo|e per|anche la|anche il)\b/.test(q);
+    if((next||selectedTrim||fuel||yr||drive||motor||follow||state.pending)&&state.lastTopic==='tecnica'&&state.lastFields.length&&(next||selectedTrim||fuel||yr||drive||motor||state.pending)){
+      state.pending=false;return technicalResult(state,state.lastFields,q);
     }
-    const technical=/\b(cv|cavalli|potenza|kw|motore|motori|motorizzazioni|consumi|consumo|autonomia|batteria|bagagliaio|dimensioni|lunghezza|optional|allestimento|dotazioni|caratteristiche|quanti|quanto|e invece|e la|e il)\b/.test(q);
-    if(state.model&&(technical||next||selectedTrim||fuel||yr)){
-      let rows=CONNY_FACTS.filter(r=>r.brand===state.brand&&r.model===state.model);
-      if(state.trim)rows=rows.filter(r=>norm(r.trim)===state.trim);
-      if(state.year)rows=rows.filter(r=>r.year.includes(state.year));
-      if(state.fuel)rows=rows.filter(r=>fuelMatches(r,state.fuel));
-      if(!rows.length)return response('Non ho una scheda verificata per '+[state.brand,state.model,state.trim,state.year,state.fuel].filter(Boolean).join(' ')+'. Non voglio attribuirle caratteristiche di una versione diversa.',[{label:'Consulta Contauto Due',url:base}]);
-      const range=rows.find(r=>r.kind==='range'&&r.version==='Gamma motori');
-      if(!state.trim&&!state.year&&!state.fuel&&range&&/\b(cv|cavalli|potenza|motore|motori|motorizzazioni)\b/.test(q))rows=[range];
-      else if(rows.length>3&&!state.year){const latest=Math.max(...rows.map(r=>Number(r.year.match(/20\d\d/g)?.at(-1)||0)));const recent=rows.filter(r=>r.year.includes(String(latest)));if(recent.length)rows=recent;}
-      rows=rows.slice(0,4);
-      return response(rows.map(format).join('\n\n'),refs(rows));
+    if(next||explicitBrands.length){
+      if(next)return response('Di '+next.key+' cosa vuoi sapere: consumi, motorizzazione, autonomia, prezzo o altro?');
+      const available=[...groups.values()].filter(g=>g.brand===state.brand);return response('Quale modello '+state.brand+' ti interessa?'+(available.length>1&&available.length<=5?' '+available.map(g=>g.model).join(', ')+'.':''));
     }
-    if(technical&&!state.model)return response('Di quale modello e, se lo conosci, di quale anno o allestimento vuoi sapere le caratteristiche?');
-    return response('Posso aiutarti con caratteristiche delle vetture, scelta della motorizzazione, permuta, test drive e servizi Contauto Due. Dimmi cosa ti interessa.');
+    if(/\b(quanto|quanti|quante|come|quale|quali|dimmi)\b/.test(q))return response('Che informazione ti interessa esattamente'+(state.group?' sulla '+state.group.key:'')+'?');
+    return response('Dimmi pure cosa ti interessa: posso aiutarti con vetture, permuta, test drive e servizi Contauto Due.');
   }
-  return {answer};
+  function reset(){Object.assign(state,{group:null,brand:'',trim:'',year:'',fuel:'',drive:'',motor:'',lastFields:[],lastTopic:'',budget:'',pending:false});}
+  return {answer,reset};
 })();

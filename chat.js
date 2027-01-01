@@ -10,7 +10,7 @@
     
     try{
       const u=new URL(raw);
-      const domains=photo?['www.contauto.it','contauto.it','cdn.dealerk.it','cdnwp.dealerk.com','webspark-assets.dealerk.com']:['www.contauto.it','contauto.it','www.skoda-auto.it','www.byd.com','www.peugeot.it','www.citroen.it','www.media.stellantis.com','www.leapmotor.net','omodajaecooitalia.com','www.changaneurope.com','professional.peugeot.it','www.omodajaecooitalia.com','store-veicolicommerciali.citroen.it','public.servicebox.peugeot.com','website-editor.changaneurope.com'];
+      const domains=photo?['www.contauto.it','contauto.it','cdn.dealerk.it','cdnwp.dealerk.com','webspark-assets.dealerk.com']:['www.contauto.it','contauto.it','www.skoda-auto.it','www.byd.com','www.peugeot.it','stage1-www.peugeot.it','www.citroen.it','www.media.stellantis.com','www.leapmotor.net','omodajaecooitalia.com','www.changaneurope.com','professional.peugeot.it','www.omodajaecooitalia.com','store-veicolicommerciali.citroen.it','public.servicebox.peugeot.com','website-editor.changaneurope.com'];
       return u.protocol==='https:'&&domains.includes(u.hostname)&&!u.username&&!u.password&&(!u.port||u.port==='443')?u.href:'';
     }catch{return '';}
   };
