@@ -158,19 +158,41 @@ html,body{height:100%;min-height:0;max-height:100%;overflow:hidden;overscroll-be
 #conny-chat-v2.tiny-viewport #conny-input{max-height:68px}
 #conny-chat-v2.tiny-viewport .notice a{min-height:22px}
 
-/* iPhone editing mode: prioritise the actual conversation, not auxiliary controls. */
-#conny-chat-v2.editing-mobile .welcome .suggestions,#conny-chat-v2.editing-mobile .notice{display:none}
-#conny-chat-v2.editing-mobile .conny-head{padding-top:max(4px,env(safe-area-inset-top));padding-bottom:4px;gap:10px}
-#conny-chat-v2.editing-mobile .robo-scene{width:42px;height:42px;border-radius:14px}
-#conny-chat-v2.editing-mobile .name strong{font-size:20px}
-#conny-chat-v2.editing-mobile .name small{margin-top:3px;font-size:11px}
-#conny-chat-v2.editing-mobile .chat-area{padding-top:12px;padding-bottom:12px;gap:12px}
-#conny-chat-v2.editing-mobile .welcome .bubble{padding:10px 12px;line-height:1.45}
-#conny-chat-v2.editing-mobile .welcome .bubble br+br{display:none}
-#conny-chat-v2.editing-mobile .draft{padding-top:4px;padding-bottom:4px}
-#conny-chat-v2.editing-mobile .compose{padding:4px 5px 4px 12px;gap:8px}
-#conny-chat-v2.editing-mobile #conny-input{max-height:88px;padding:10px 0}
-/* The small grid must center the full robot instead of cropping its lower body. */
-#conny-chat-v2:is(.compact-viewport,.editing-mobile) .conny-robot{position:absolute;top:50%;left:50%;margin:0;transform:translate(-50%,-50%) scale(.67);animation:none}
+/* Mobile: one stable header and composer for both keyboard states.
+   Only viewport geometry and auxiliary footer space follow the native animation. */
+html,body{overflow:hidden;overscroll-behavior:none}
+body{position:fixed;inset:0;min-height:0;max-height:none}
+#conny-chat-v2{--chrome:var(--conny-chrome,1);transition:none}
+#conny-chat-v2 .chat-area{overflow-anchor:none;scroll-behavior:auto}
+#conny-chat-v2.mobile-layout .conny-head{
+  padding-top:max(7px,env(safe-area-inset-top));padding-bottom:7px;gap:12px;
+}
+#conny-chat-v2.mobile-layout .robo-scene{width:50px;height:50px;border-radius:17px}
+#conny-chat-v2.mobile-layout .conny-robot{
+  position:absolute;top:50%;left:50%;margin:0;transform:translate(-50%,-50%) scale(.78);animation:none
+}
+#conny-chat-v2.mobile-layout .name strong{font-size:21px}
+#conny-chat-v2.mobile-layout .name small{font-size:12px;margin-top:4px}
+#conny-chat-v2.mobile-layout .chat-area{padding-top:12px;padding-bottom:12px;gap:12px}
+#conny-chat-v2.mobile-layout .welcome .bubble{padding:10px 12px;line-height:1.5}
+#conny-chat-v2.mobile-layout .welcome .bubble br+br{display:none}
+#conny-chat-v2.mobile-layout .draft{
+  padding-top:4px;padding-bottom:calc(6px + max(2px,env(safe-area-inset-bottom)) * var(--chrome));
+}
+#conny-chat-v2.mobile-layout .compose{padding:4px 5px 4px 12px;gap:8px}
+#conny-chat-v2.mobile-layout #conny-input{max-height:88px;padding:10px 0}
+#conny-chat-v2.mobile-layout .notice{
+  box-sizing:border-box;padding:0;height:calc(34px * var(--chrome));min-height:0;
+  display:flex;align-items:flex-end;justify-content:center;overflow:hidden;
+  opacity:var(--chrome);transition:none;
+}
+#conny-chat-v2.mobile-layout .notice[inert]{pointer-events:none}
+#conny-chat-v2.keyboard-occluded .welcome .suggestions{display:none}
+#conny-chat-v2.compact-viewport .conny-robot{
+  position:absolute;top:50%;left:50%;margin:0;transform:translate(-50%,-50%) scale(.67);animation:none
+}
 #conny-chat-v2.tiny-viewport .conny-robot{transform:translate(-50%,-50%) scale(.57)}
-#conny-chat-v2.tiny-viewport.editing-mobile #conny-input{max-height:68px}
+#conny-chat-v2.mobile-layout.tiny-viewport .robo-scene{width:36px;height:36px}
+#conny-chat-v2.mobile-layout.tiny-viewport .conny-head{padding-top:3px;padding-bottom:3px}
+#conny-chat-v2.mobile-layout.tiny-viewport .name strong{font-size:18px}
+#conny-chat-v2.mobile-layout.tiny-viewport #conny-input{max-height:60px}

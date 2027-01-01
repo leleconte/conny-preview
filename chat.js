@@ -4,17 +4,28 @@
   const messages=root.querySelector('#conny-messages'),form=root.querySelector('#conny-form'),input=root.querySelector('#conny-input'),send=root.querySelector('#conny-send');
   let busy=false,speechTimer;
   const mobileLayout=()=>matchMedia('(pointer:coarse)').matches||matchMedia('(max-width: 600px)').matches||(navigator.maxTouchPoints>0&&window.innerWidth<=1024);
-  function syncEditing(){
-    const anchor=nearEnd();
-    root.classList.toggle('editing-mobile',mobileLayout()&&document.activeElement===input);
-    resizeInput();
-    if(anchor)scroll();
-  }
   const el=(tag,cls,text)=>{const a=document.createElement(tag);if(cls)a.className=cls;if(text!==undefined)a.textContent=text;return a;};
-  const scroll=()=>{messages.scrollTop=messages.scrollHeight;};
+  let resizeAnchor=null,anchorTimer=0;
+  const scroll=()=>{resizeAnchor=null;messages.scrollTop=messages.scrollHeight;};
   const nearEnd=()=>Boolean(messages.scrollTop>0||messages.querySelector('.user'))&&messages.scrollHeight-messages.clientHeight-messages.scrollTop<48;
+  const captureScroll=()=>({bottom:nearEnd(),top:messages.scrollTop});
+  const restoreScroll=anchor=>{
+    messages.scrollTop=anchor.bottom?messages.scrollHeight:Math.min(anchor.top,Math.max(0,messages.scrollHeight-messages.clientHeight));
+  };
+  // Keep the same reading position throughout a native keyboard animation,
+  // rather than re-evaluating the bottom of the chat on every intermediate frame.
+  function beginResize(){
+    resizeAnchor??=captureScroll();
+    clearTimeout(anchorTimer);
+    anchorTimer=setTimeout(()=>{resizeAnchor=null;},180);
+    return resizeAnchor;
+  }
+  for(const name of ['touchstart','wheel','pointerdown','keydown']){
+    messages.addEventListener(name,()=>{resizeAnchor=null;},{passive:true});
+  }
   // Long answers must show their beginning, not jump past the requested information.
   const revealReply=row=>{
+    resizeAnchor=null;
     const area=messages.getBoundingClientRect(), reply=row.getBoundingClientRect();
     const inset=Math.min(16,messages.clientHeight/8);
     if(reply.height>messages.clientHeight-inset*2){
@@ -22,13 +33,13 @@
     }else scroll();
   };
   function resizeInput(){
-    const anchor=nearEnd();
+    const anchor=resizeAnchor||captureScroll();
     const caretAtEnd=input.selectionEnd===input.value.length, priorTop=input.scrollTop;
     input.style.height='auto';
     const css=getComputedStyle(input), max=parseFloat(css.maxHeight)||104;
     input.style.height=Math.min(max,Math.max(parseFloat(css.minHeight)||40,input.scrollHeight))+'px';
     if(document.activeElement===input)input.scrollTop=caretAtEnd?input.scrollHeight:priorTop;
-    if(anchor)scroll();
+    restoreScroll(anchor);
   }
   function clearInput(){input.value='';resizeInput();}
   const url=(raw,photo=false)=>{
@@ -73,32 +84,71 @@
   window.addEventListener('pageshow',e=>{if(e.persisted)window.location.reload();});
   form.addEventListener('submit',e=>{e.preventDefault();ask(input.value);});
   input.addEventListener('input',resizeInput);
-  input.addEventListener('focus',syncEditing);
-  input.addEventListener('blur',syncEditing);
+  input.addEventListener('focus',queueResize);
+  input.addEventListener('blur',queueResize);
   input.addEventListener('keydown',e=>{
     if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();ask(input.value);}
   });
   // Avoid moving the button before the tap can submit; ask() then closes the mobile keyboard.
   send.addEventListener('pointerdown',e=>{if(document.activeElement===input)e.preventDefault();});
   root.querySelectorAll('[data-query]').forEach(b=>b.addEventListener('click',()=>ask(b.dataset.query)));
-  // Visual viewport differs from the layout viewport on iOS when the keyboard opens.
-  // Follow its vertical offset and height without forcing the conversation to the end.
+  // Focus is not the keyboard. In particular, Safari fires blur BEFORE the
+  // closing animation and can dismiss the keyboard while the field keeps focus.
+  // Use one geometry source and retain the last resting viewport until recovery.
   const viewport=window.visualViewport;
-  let frame=0,lastHeight=0,lastTop=NaN,lastWidth=0;
-  function resize(){
+  let frame=0,settleTimer=0,last=null,keyboard={width:0,reference:0,engaged:false,hidden:false};
+  const clamp=(n,min,max)=>Math.min(max,Math.max(min,n));
+  function keyboardGeometry(previous,{mobile,focused,width,height,layoutHeight,settled=false}){
+    if(!mobile)return {width,reference:height,engaged:false,hidden:false,closed:1};
+    const rotated=Math.abs(width-previous.width)>45;
+    let reference=previous.reference||height;
+    if(rotated)reference=focused?Math.max(layoutHeight,height):height;
+    let engaged=focused||(!rotated&&previous.engaged);
+    if(!engaged)reference=height;
+    reference=Math.max(reference,height);
+    let loss=Math.max(0,reference-height);
+    // Browser toolbars can leave a small residual difference after dismissal.
+    // Only rebase after a quiet period and never during a genuine large occlusion.
+    if(!focused&&(loss<=24||(settled&&loss<=100))){
+      engaged=false;reference=height;loss=0;
+    }
+    const progress=engaged?clamp((loss-24)/100,0,1):0;
+    // Hysteresis prevents flashing shortcuts as viewport events bounce.
+    const hidden=engaged&&(previous.hidden&&!rotated?loss>36:loss>=64);
+    return {width,reference,engaged,hidden,closed:1-progress};
+  }
+  function resize(settled=false){
     frame=0;
     if(viewport&&Math.abs(viewport.scale-1)>.02)return; // Preserve pinch zoom.
-    const height=Math.round(viewport?.height||window.innerHeight), top=Math.max(0,Math.round(viewport?.offsetTop||0)),width=window.innerWidth;
-    if(height===lastHeight&&top===lastTop&&width===lastWidth)return;
-    const anchor=nearEnd();lastHeight=height;lastTop=top;lastWidth=width;
+    const height=Math.max(1,Math.floor(viewport?.height||window.innerHeight));
+    const top=Math.max(0,Math.round(viewport?.offsetTop||0));
+    const width=window.innerWidth, mobile=mobileLayout(),focused=document.activeElement===input;
+    const state=keyboardGeometry(keyboard,{width,height,mobile,focused,layoutHeight:document.documentElement.clientHeight,settled});
+    keyboard=state;
+    const closed=Math.round(state.closed*1000)/1000;
+    const compact=!mobile&&height<500, tiny=mobile?height<210:height<300;
+    const next={height,top,width,mobile,hidden:state.hidden,closed,compact,tiny};
+    if(last&&Object.keys(next).every(key=>next[key]===last[key]))return;
+    const anchor=beginResize(), previous=last;last=next;
     const style=document.documentElement.style;
-    style.setProperty('--conny-height',height+'px');style.setProperty('--conny-top',top+'px');
-    root.classList.toggle('compact-viewport',height<500);
-    root.classList.toggle('tiny-viewport',height<300);
-    syncEditing();
-    if(anchor)scroll();
+    if(!previous||height!==previous.height)style.setProperty('--conny-height',height+'px');
+    if(!previous||top!==previous.top)style.setProperty('--conny-top',top+'px');
+    if(!previous||closed!==previous.closed)style.setProperty('--conny-chrome',String(closed));
+    root.classList.toggle('mobile-layout',mobile);
+    root.classList.toggle('keyboard-occluded',state.hidden);
+    root.classList.toggle('compact-viewport',compact);
+    root.classList.toggle('tiny-viewport',tiny);
+    const notice=root.querySelector('.notice');
+    notice.inert=closed<.5;
+    // Never force textarea auto-height on intermediate keyboard frames.
+    if(!previous||width!==previous.width||tiny!==previous.tiny||mobile!==previous.mobile)resizeInput();
+    restoreScroll(anchor);
   }
-  function queueResize(){if(!frame)frame=requestAnimationFrame(resize);}
+  function queueResize(){
+    if(!frame)frame=requestAnimationFrame(()=>resize());
+    clearTimeout(settleTimer);
+    settleTimer=setTimeout(()=>{if(!frame)resize(true);else requestAnimationFrame(()=>resize(true));},260);
+  }
   viewport?.addEventListener('resize',queueResize,{passive:true});
   viewport?.addEventListener('scroll',queueResize,{passive:true});
   window.addEventListener('resize',queueResize,{passive:true});
