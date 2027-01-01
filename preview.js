@@ -1,4 +1,4 @@
-/* Motore autonomo di collaudo, senza servizi remoti né privilegi. */
+/* Motore conversazionale nel browser, senza servizi remoti né privilegi. */
 const ConnyPreview = (() => {
   'use strict';
   const base='https://www.contauto.it';
@@ -51,7 +51,7 @@ const ConnyPreview = (() => {
     if(/^(ciao|salve|buongiorno|buonasera|ue|ehi)?\s*(come (stai|va|ti senti)|tutto bene)(\s+.*)?$/.test(q))return response('Sto bene, grazie! Sono qui, pronto ad aiutarti.');
     if(/^(ciao|salve|buongiorno|buonasera|ue|ehi|buon anno)$/.test(q))return response('Ciao! Come posso aiutarti?');
     if(/^(grazie|grazie mille|perfetto|ok|va bene|ottimo)$/.test(q))return response(q.includes('grazie')?'Di nulla!':'Va bene.');
-    if(/\b(chi sei|sei un robot|sei umano|sei un consulente reale)\b/.test(q))return response('Sono Conny, l’assistente virtuale di Contauto Due. In questa anteprima posso aiutarti a orientarti tra modelli e servizi.');
+    if(/\b(chi sei|sei un robot|sei umano|sei un consulente reale)\b/.test(q))return response('Sono Conny, l’assistente virtuale di Contauto Due. Ti aiuto a orientarti tra modelli, motorizzazioni e servizi.');
     const brand=brands.find(b=>contains(q,norm(b)));
     const found=select(q);
     let next=found[0]?.g;
@@ -66,13 +66,13 @@ const ConnyPreview = (() => {
     const fuel=fuelOf(q);if(fuel)state.fuel=fuel;
     const budget=q.match(/\b(\d{2,3})\s*(?:mila|k)\b|\b(\d{1,3})\s?(\d{3})\s*(?:euro)?\b/);
     if(budget&&/(budget|spendere|euro|mila|massimo|fino a)/.test(q))state.budget=budget[1]?budget[1]+'000':budget[2]+budget[3];
-    if(/\b(test drive|prova su strada|appuntamento|consulente|venditore|contattare|telefono|contatti)\b/.test(q))return response('Puoi concordare '+(/test drive|prova su strada/.test(q)?'una prova su strada':'un contatto')+(state.model?' per '+state.brand+' '+state.model:'')+' direttamente con Contauto Due. Da questa anteprima non posso inoltrare richieste.',contacts);
+    if(/\b(test drive|prova su strada|appuntamento|consulente|venditore|contattare|telefono|contatti)\b/.test(q))return response('Puoi concordare '+(/test drive|prova su strada/.test(q)?'una prova su strada':'un contatto')+(state.model?' per '+state.brand+' '+state.model:'')+' direttamente con Contauto Due. Scegli la sede per contattare direttamente un consulente.',contacts);
     if(/\b(permuta|valutare|valutazione|ritiro usato)\b/.test(q))return response('Per una valutazione dell’usato servono modello, anno, chilometraggio, condizioni e storico manutenzione. La quotazione va confermata dal consulente dopo la verifica della vettura. Non inserire dati personali qui.',contacts);
     if(/\b(officina|assistenza|tagliando|manutenzione|riparazione|garanzia)\b/.test(q))return response('Per assistenza, manutenzione o garanzia puoi contattare l’officina Contauto Due. Le disponibilità e le condizioni del singolo intervento vanno confermate direttamente.',[{label:'Assistenza Contauto Due',url:base+'/officina-auto-caserta-peugeot-citroen/'},...contacts]);
     if(/\b(sede|sedi|orari|indirizzo|aperti|aperto|dove siete|teverola|san marco evangelista)\b/.test(q))return response('Contauto Due è presente a Teverola e San Marco Evangelista (Caserta). Consulta la scheda della sede per verificare indirizzo, orari e contatti aggiornati.',contacts);
     if(/\b(marchi|brand|case automobilistiche)\b/.test(q))return response('Puoi consultare i marchi e le vetture sul sito ufficiale Contauto Due.',[{label:'Contauto Due',url:base}]);
     if(/\b(disponibil[ei]|stock|pronta consegna|km0|km 0|offert[ae]|promozion[ei]|prezz[oi]|quanto costa|finanziamento|rata|avete|avresti|vetture usate)\b/.test(q)){
-      return response('Per '+(state.model?state.brand+' '+state.model:'le vetture disponibili')+' non posso confermare disponibilità, prezzo o promozioni in tempo reale durante questo collaudo. Qui puoi consultare le offerte e le schede ufficiali.',[{label:'Vetture disponibili',url:catalog},{label:'Promozioni',url:base+'/promozioni/'}]);
+      return response('Per '+(state.model?state.brand+' '+state.model:'le vetture disponibili')+' non posso confermare disponibilità, prezzo o promozioni in tempo reale. Puoi consultare le offerte e le schede ufficiali di Contauto Due.',[{label:'Vetture disponibili',url:catalog},{label:'Promozioni',url:base+'/promozioni/'}]);
     }
     if(/(confront|differenz|meglio|versus|\bvs\b)/.test(q)&&found.length>=2){
       const models=[];for(const {g} of found){if(models.some(x=>x.model===g.model||norm(x.model).includes(norm(g.model))))continue;models.push(g);if(models.length===2)break;}

@@ -21,7 +21,7 @@
   function message(text,kind='ai'){
     const row=el('div','conny-message '+kind);
     if(kind==='ai'){const avatar=el('span','avatar');avatar.setAttribute('aria-hidden','true');row.append(avatar);}
-    const body=el('div','body');const bubble=el('div','bubble',text);body.append(bubble);row.append(body);messages.append(row);scroll();return {row,body,bubble};
+    const body=el('div','body');const bubble=el('div','bubble',text);body.append(bubble);row.append(body);messages.append(row);while(messages.children.length>120)messages.firstElementChild.remove();scroll();return {row,body,bubble};
   }
   function render(result){
     const r=message(result.text||'Non ho ricevuto una risposta. Riprova.');
@@ -30,16 +30,17 @@
   }
   async function ask(q){
     q=q.trim().slice(0,2000);if(!q||busy)return;
-    if(/[^\s@]+@[^\s@]+\.[^\s@]+|(?:\+?\d[ .-]?){8,}/.test(q)){input.value='';message('Per la tua privacy non inserire recapiti o dati personali in questa anteprima.');return;}
+    if(/[^\s@]+@[^\s@]+\.[^\s@]+|(?:\+?\d[ .-]?){8,}/.test(q)){input.value='';message('Per la tua privacy non inserire recapiti o dati personali nella chat.');return;}
     clearTimeout(speechTimer);root.classList.remove('speaking');root.classList.add('thinking');busy=true;send.disabled=true;input.value='';
     root.querySelector('#conny-suggestions')?.remove();
     message(q,'user');
     const loading=message('');const dots=el('div','typing');dots.setAttribute('aria-label','Conny sta elaborando');
     for(let i=0;i<3;i++)dots.append(el('span'));loading.bubble.append(dots);
     try{await new Promise(resolve=>setTimeout(resolve,300));const result=ConnyPreview.answer(q);loading.row.remove();render(result);}
-    catch(err){loading.row.remove();message(err.message==='Failed to fetch'||err.name==='TimeoutError'||err.name==='AbortError'?'Non riesco a collegarmi in questo momento. Riprova tra poco.':err.message||'Riprova tra poco.');}
+    catch(err){loading.row.remove();message('Non riesco a rispondere in questo momento. Riprova tra poco.');}
     finally{root.classList.remove('thinking');root.classList.add('speaking');busy=false;send.disabled=false;speechTimer=setTimeout(()=>root.classList.remove('speaking'),2100);scroll();}
   }
+  window.addEventListener('pageshow',e=>{if(e.persisted)window.location.reload();});
   form.addEventListener('submit',e=>{e.preventDefault();ask(input.value);});
   root.querySelectorAll('[data-query]').forEach(b=>b.addEventListener('click',()=>ask(b.dataset.query)));
   const viewport=window.visualViewport;function resize(){if(viewport)document.documentElement.style.setProperty('--conny-height',viewport.height+'px');scroll();}if(viewport){viewport.addEventListener('resize',resize);resize();}
