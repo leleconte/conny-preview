@@ -81,6 +81,9 @@ const ConnyCatalog=(()=>{
    rangeSnapshot=[...merged.values()];return true;
  }
  function clearRangeSnapshot(){rangeSnapshot=[];}
+ // Economic calculations may keep a technical record but never reuse an expired list price.
+ function costRows(){return rangeSnapshot.map(r=>({...r,price:rangeFresh(r)?r.price:null,kind:'listino',condition:'nuovo'}));}
+
  function rangeFresh(r){const age=Date.now()-Date.parse(r.checkedAt);return age>=-60000&&age<=RANGE_MAX_AGE;}
  function shortlist(p,profile){
    const choices=ConnyNLU.recommend(p),models=new Map(choices.map(m=>[m.key,m]));
@@ -255,5 +258,5 @@ const ConnyCatalog=(()=>{
  }
  function resolveBrand(q){return ConnyNLU.brandOf(ConnyNLU.normalize(q))}
  function resolveModel(q,brand){const m=ConnyNLU.modelsOf(ConnyNLU.normalize(q),brand?[brand]:[])[0];return m?{...m,rows:[]}:null;}
- return {setSnapshot,clearSnapshot,refresh,detect,condition,query,listPrice,resolveModel,resolveBrand,linksFor,matches,freshState,setRangeSnapshot,clearRangeSnapshot,shortlist};
+ return {setSnapshot,clearSnapshot,refresh,detect,condition,query,listPrice,resolveModel,resolveBrand,linksFor,matches,freshState,setRangeSnapshot,clearRangeSnapshot,shortlist,costRows};
 })();

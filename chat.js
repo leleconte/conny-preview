@@ -64,6 +64,17 @@
     const r=message(result.text||'Non ho ricevuto una risposta. Riprova.','ai',false);
     if((result.cards||[]).length){const list=el('div','links');for(const v of result.cards){const card=el('div','catalog-card');card.append(el('strong','catalog-title',v.title),el('div','catalog-version',v.version),el('div','catalog-details',v.details));const photo=url(v.image,true);if(photo){if(photo.startsWith('./images/')){const img=el('img','catalog-photo');img.src=photo;img.loading='lazy';img.alt='Foto '+v.title;card.append(img);}else{const l=el('a','chat-link','Guarda la foto');l.href=photo;l.target='_blank';l.rel='noopener noreferrer';card.append(l);}}const a=makeLink('Guarda la vettura',v.url);if(a)card.append(a);list.append(card);}r.body.append(list);}
     if((result.links||[]).length){const l=el('div','links');for(const v of result.links){const a=makeLink(v.label,v.url);if(a)l.append(a);}r.body.append(l);}
+    // Only fixed, local actions are rendered, never arbitrary commands from data sources.
+    const costActions={
+      'economy.compare':['Confronta i costi in 5 anni','Confronta i costi in 5 anni'],
+      'economy.calculate':['Calcola i costi in 5 anni','Calcola i costi in 5 anni'],
+      'economy.example':['Usa valori di esempio','Usa esempio'],
+      'economy.charged':['Ricarica regolare','Ricarico regolarmente'],
+      'economy.uncharged':['Senza ricarica','Non ricarico'],
+      'economy.extras':['Aggiungi spese annuali','Aggiungi spese annuali'],
+      'economy.residual':['Aggiungi valore residuo','Aggiungi valore residuo']
+    };
+    if(result.actions?.length){const list=el('div','links economic-actions');for(const v of result.actions.slice(0,3)){if(!Object.hasOwn(costActions,v.code))continue;const [label,query]=costActions[v.code];const b=el('button','suggestion',label);b.type='button';b.addEventListener('click',()=>ask(query));list.append(b);}if(list.childElementCount)r.body.append(list);}
     revealReply(r.row);
   }
   async function ask(q){
@@ -73,6 +84,7 @@
     if(/[^\s@]+@[^\s@]+\.[^\s@]+|(?:\+?\d[ .-]?){8,}/.test(q)){clearInput();message('Per la tua privacy non inserire recapiti o dati personali nella chat.');return;}
     clearTimeout(speechTimer);root.classList.remove('speaking');root.classList.add('thinking');busy=true;send.disabled=true;clearInput();
     root.querySelector('#conny-suggestions')?.remove();
+    root.querySelectorAll('.economic-actions').forEach(x=>x.remove());
     message(q,'user');
     const loading=message('');const dots=el('div','typing');dots.setAttribute('aria-label','Conny sta elaborando');
     for(let i=0;i<3;i++)dots.append(el('span'));loading.bubble.append(dots);
