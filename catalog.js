@@ -145,9 +145,12 @@ const ConnyCatalog=(()=>{
      const intro=type==='price'?'Prezzi pubblicati per '+selected:'Per '+title+' ho trovato '+filtered.length+' '+(filtered.length===1?'annuncio':'annunci');
      return {text:intro+' (rilevazione '+shownAt+').'+(info?' Filtri: '+info+'.':'')+(covered?'':' La rilevazione non copre tutto il catalogo.')+(confirmed===filtered.length?' Disponibilità verificata dal feed alla data indicata.':' Gli annunci pubblicati non certificano la disponibilità effettiva.')+(filtered.length>limit?' Mostro i primi '+limit+' risultati.':''),cards:shown.map(card),links:confirmed===filtered.length&&filtered.length<=limit?[]:links};
    }
-   const intro=!fresh.fresh?(type==='price'?'Non riesco a verificare il prezzo attuale di ':'Non riesco a verificare in tempo reale la disponibilità di ')+selected+'.':covered?'Nell’ultima rilevazione non risultano annunci che rispettino tutti i criteri.':'Non ho dati sufficienti per confermare la disponibilità di '+selected+'.';
-   // Never claim a match or a negative inventory result from a partial/expired snapshot.
-   let text=intro+(info?' Ho mantenuto questi criteri: '+info+'.':'')+' Verifica personalmente '+(type==='price'?'il prezzo e la disponibilità':'la disponibilità')+' sul sito di Contauto Due'+(info?', applicando gli altri filtri nella pagina.':'.');
+   const target=p.model?.key||p.brand||'Vetture';
+   const category=listCond.length===1?(listCond[0]==='usato'?' usate':listCond[0]==='km0'?' KM0':' nuove'):listCond.includes('usato')&&listCond.includes('km0')?' usate e KM0':'';
+   const search=target+category;
+   // A professional call to action, without implying a live availability check.
+   const intro=fresh.fresh&&covered?'Nell’ultima rilevazione non risultano annunci che rispettino tutti i criteri. ':'';
+   let text=intro+(type==='price'?'Per conoscere il prezzo delle vetture, consulta il catalogo Contauto Due: '+search+'.':'Consulta il catalogo Contauto Due: '+search+'.')+' Verifica di persona la disponibilità delle vetture.'+(info?' Criteri della ricerca: '+info+'. Se necessario, seleziona gli altri filtri nella pagina.':'');
    // Evidence-based alternatives: relax exactly one explicit criterion, clearly label it.
    if(fresh.fresh&&covered){for(const [k,label] of [['budget','oltre il budget'],['maxKm','con più chilometri'],['gear','con cambio diverso o non indicato'],['fuel','con alimentazione diversa']]){
       if(p[k]==null||p[k]==='')continue;
