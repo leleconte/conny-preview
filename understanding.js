@@ -121,7 +121,7 @@ const ConnyNLU=(()=>{
  function amount(raw,q,kind){
    const s=String(raw).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
    const number='(\\d{1,3}(?:[., ]\\d{3})+|\\d+(?:[.,]\\d{1,2})?)';
-   const suffix=kind==='km'?'(?:km|chilometr[io])':'(?:euro|€|eur)';
+   const suffix=kind==='km'?'(?:km|chilometr[io])(?![a-z0-9]|\\s*(?:0|zero)\\b)':'(?:euro|€|eur)(?![a-z0-9])';
    let rx=new RegExp(number+'\\s*(mila|k)?\\s*'+suffix,'g'),v=null,m;
    while((m=rx.exec(s))){let value=moneyValue(m[1]);if(value!==null){if(m[2])value*=1000;if(kind==='km'&&value>=100&&value<=2000000||kind==='budget'&&value>=1000&&value<=5000000)v=value;}}
    if(v!==null)return Math.floor(v);
