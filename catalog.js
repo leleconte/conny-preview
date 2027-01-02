@@ -1,85 +1,157 @@
-/* Public inventory lookup. No user text or identifiers ever leave the browser. */
+/* Only bounded HTTPS requests for public snapshots, never sending user text. */
 const ConnyCatalog=(()=>{
  'use strict';
  const SITE='https://www.contauto.it', ROOT=SITE+'/auto/nuove-pronta-consegna%2Busate%2Bkm0/caserta/';
  const RAW='https://raw.githubusercontent.com/leleconte/conny-preview/main/inventory.json';
- const norm=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
- const dash=s=>norm(s).replace(/ /g,'-'); const has=(s,x)=>(' '+norm(s)+' ').includes(' '+norm(x)+' ');
+ const norm=ConnyNLU.norm,dash=ConnyNLU.slug,has=(s,x)=>ConnyNLU.has(norm(s),norm(x));
  const money=v=>v.toLocaleString('it-IT')+' euro';
+ const PUBLIC_MAX_AGE=30*60*1000, FEED_MAX_AGE=5*60*1000;
  const source2008='https://www.peugeot.it/content/dam/peugeot/italy/b2c/our-range/info-and-price-pdf/2008.pdf#page=4';
  const list2008=[['Style','Benzina 100 CV','benzina','100',28600],['Style','Hybrid 110 CV','hybrid','110',31420],['Style','Elettrica 156 CV','bev','156',39600],['Allure Plus','Benzina 100 CV','benzina','100',30700],['Allure Plus','Hybrid 110 CV','hybrid','110',33520],['Allure Plus','Hybrid 145 CV','hybrid','145',34720],['Allure Plus','Elettrica 156 CV','bev','156',41450],['Lumiere','Benzina 100 CV','benzina','100',31050],['Lumiere','Hybrid 110 CV','hybrid','110',33870],['Lumiere','Hybrid 145 CV','hybrid','145',35070],['Lumiere','Elettrica 156 CV','bev','156',41800],['GT Plus','Hybrid 145 CV','hybrid','145',36820],['GT Plus','Elettrica 156 CV','bev','156',42550]];
- let snapshot=null,lastAttempt=0,inflight=null;
- function validate(s){
-   if(!s||typeof s.checkedAt!=='string'||!Number.isFinite(Date.parse(s.checkedAt))||Date.parse(s.checkedAt)>Date.now()+300000||!Array.isArray(s.vehicles)||s.vehicles.length>3000||s.source!==ROOT)return null;
-   const re=/^https:\/\/www\.contauto\.it\/auto\/(?:nuove-pronta-consegna|usate|km0|km-zero|km-0)\/[a-z0-9-]+\/[a-z0-9-]+\/[a-z0-9-]+\/[a-z0-9-]+\/[a-z0-9-]+\/[0-9]+\/?$/i;
-   const seen=new Set(),rows=[];for(const r of s.vehicles){if(!r||!re.test(r.url)||!/^\d+$/.test(r.id)||!r.url.endsWith('/'+r.id+'/')||seen.has(r.id)||!['nuovo','usato','km0'].includes(r.condition)||!['listed','incoming','reserved'].includes(r.status)||!['brand','model','title','version','fuel','km','year'].every(k=>typeof r[k]==='string'&&r[k].length<=200)||!(r.price===null||Number.isInteger(r.price)&&r.price>=1000&&r.price<=5000000))return null;seen.add(r.id);rows.push(r);}
-   return {...s,vehicles:rows};
- }
- function setSnapshot(s){const v=validate(s);if(v&&(!snapshot||Date.parse(v.checkedAt)>=Date.parse(snapshot.checkedAt)))snapshot=v;return Boolean(v);}
- async function refresh(){
-   if(typeof fetch!=='function')return;
-   if(inflight)return inflight;
-   if(Date.now()-lastAttempt<60000)return;lastAttempt=Date.now();
-   inflight=(async()=>{const tryFetch=async u=>{let timer;try{const controller=new AbortController();timer=setTimeout(()=>controller.abort(),4500);const r=await fetch(u,{credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',signal:controller.signal,redirect:'error'});if(r.ok){const t=await r.text();if(t.length<2500000)setSnapshot(JSON.parse(t));}}catch{}finally{clearTimeout(timer)}};await Promise.all([tryFetch('./inventory.json'),tryFetch(RAW+'?v='+Math.floor(Date.now()/60000))]);})();
-   try{await inflight}finally{inflight=null}
- }
- const pricePattern=/\b(prezzo|prezzi|costo|costi|costa|costano|costerebbe|costerebbero|quanto viene|quanto vengono|quanto verrebbe|quanto mi viene|quanto mi verrebbe|quanto mi costerebbe|quanto me la fai|quanto me la fate|quanto dovrei spendere|quanto dovrei sborsare|da che cifra parte|da quanto parte|quanto mi chiedi|che prezzo ha|che costo ha|a che cifra la vendete|quanto ci vuole|quanto devo spendere|quanto si spende|quanto spenderei|quanto pago|quanto pagherei|a quanto|quanto la fate|quanto la fai|quanto lo fate|quanto lo fai|a che cifra|a che prezzo|cifra|quotazione|listino|prezziario|quanto chiedete|quanto chiedi|quanto viene a fare|quanti euro|valore a nuovo)\b/;
- const stockPattern=/\b(disponibile|disponibili|disponibilita|disponibilita di|stock|pronta consegna|subito disponibile|in sede|in concessionaria|ce l avete|ce l hai|c e|ci sono|ne avete|ne hai|ce ne sono|ce ne avete|ne trovate|in pronta|in esposizione|in arrivo|avete|avresti|hai|trovo|trovate|quali vendete|in vendita|posso acquistare|posso comprare|quali avete|quali hai|mostrami|fammi vedere|fai vedere|vetture usate|km0|km 0|chilometri zero)\b/;
- function detect(q,technical=false){q=norm(q);if(pricePattern.test(q)&&!/\b(a quanto arriva|a quanto puo arrivare|quanto costa ricaricare|costo di ricarica|quanto costa mantenere|quanto costa un pieno)\b/.test(q))return 'price';if(stockPattern.test(q)&&(!technical||/\b(disponibile|disponibili|disponibilita|pronta consegna|in vendita|ce l avete|ce l hai|avete in stock|avete una|avete un|hai una|hai un)\b/.test(q)))return 'stock';if(/\b(offerta|offerte|promozione|promozioni|sconti|sconto)\b/.test(q))return 'price';return '';}
- function specialModel(r,ctx){if(!ctx.group)return true;const m=dash(ctx.group.model),name=dash(r.model);return name===m||name.startsWith(m+'-');}
- function fuelMatches(r,v){if(!v)return true;const x=norm(r.fuel+' '+r.version);if(v==='bev')return /\b(elettrica|elettrico|bev)\b/.test(x);if(v==='diesel')return /\b(diesel|bluehdi|gasolio)\b/.test(x);if(v==='benzina')return /\b(benzina|puretech)\b/.test(x)&&!/\b(hybrid|ibrida|phev)\b/.test(x);if(v==='plug-in')return /\b(phev|plug in|dm i|shs p)\b/.test(x);if(v==='reev')return /\b(reev|range extender)\b/.test(x);if(v==='full-hybrid')return /\b(full hybrid|shs h|hev)\b/.test(x);return /\b(ibrida|ibrido|hybrid|phev|dm i)\b/.test(x);}
- function condition(q){if(/\b(km0|km 0|km zero|chilometri zero|chilometro zero)\b/.test(q))return 'km0';if(/\b(usato|usata|usati|usate|seconda mano|aziendale|aziendali)\b/.test(q))return 'usato';if(/\b(nuovo|nuova|nuovi|nuove|pronta consegna)\b/.test(q))return 'nuovo';return '';}
- function trimMatches(v,t){if(!t)return true;return has(v,t);}
  function listPrice(ctx,q){
    if(ctx.group?.brand!=='Peugeot'||ctx.group.model!=='2008'||ctx.year&&ctx.year!=='2026'&&ctx.year!=='2027')return null;
    // Official current range uses Plus trims; never silently equate an old trim to a new one.
    const target=ctx.trim==='allure'?'allure plus':ctx.trim==='gt'?'gt plus':ctx.trim;
    const entries=list2008.filter(r=>(!target||norm(r[0])===target)&&(!ctx.fuel||r[2]===ctx.fuel)&&(!ctx.motor||r[3]===ctx.motor));
    if(!entries.length)return null;
-   const intro='Peugeot 2008 nuova, listino ufficiale del 1 dicembre 2026'+(['allure','gt'].includes(ctx.trim)?' (la gamma nuova prevede '+(ctx.trim==='gt'?'GT Plus':'Allure Plus')+')':'')+':';
+   const intro='Peugeot 2008 nuova: ultimo riferimento di listino del 1 dicembre 2026 (da riconfermare)'+(['allure','gt'].includes(ctx.trim)?' (la gamma nuova prevede '+(ctx.trim==='gt'?'GT Plus':'Allure Plus')+')':'')+':';
    const groups=new Map();for(const [trim,motor,, ,price] of entries){if(!groups.has(trim))groups.set(trim,[]);groups.get(trim).push([motor,price]);}
    const lines=[...groups].map(([t,vals])=>{if(!ctx.trim&&!ctx.fuel&&!ctx.motor){const v=vals.reduce((a,b)=>a[1]<=b[1]?a:b);return t+': da '+money(v[1])+' ('+v[0]+')';}return t+': '+vals.map(([m,p])=>m+' '+money(p)).join('; ');});
-   return {text:intro+'\n'+lines.join('\n')+'\nPrezzi di listino, IVA inclusa, IPT e bollo esclusi; non sono offerte di stock.',links:[{label:'Listino ufficiale Peugeot',url:source2008}]};
+   return {text:intro+'\n'+lines.join('\n')+'\nDati di listino storici, IVA inclusa, IPT e bollo esclusi; non sono prezzi attuali verificati né offerte di stock.',links:[{label:'Listino ufficiale Peugeot',url:source2008}]};
  }
- function query(ctx,q,type){
-   const b=dash(ctx.group?.brand||ctx.brand),m=dash(ctx.group?.model||'');
-   const filter=ROOT+(b?b+'/':'')+(m?m+'/':'');const links=[{label:'Vedi il catalogo Contauto',url:filter}];
-   if(!b&&!m)return {text:type==='price'?'Di quale auto vuoi conoscere il prezzo?':'Quale marca o modello cerchi?',links};
-   const title=ctx.group?.key||ctx.brand,cond=condition(q)||ctx.condition||'';
-   const fresh=!!snapshot&&Date.now()-Date.parse(snapshot.checkedAt)<=3*3600000;
-   const covered=fresh&&(snapshot.complete||snapshot.coverage?.includes(b)||snapshot.coverage?.includes(b+'/'+m));
-   let matches=fresh?snapshot.vehicles.filter(r=>(!b||r.brand===b)&&specialModel(r,ctx)&&r.status!=='reserved'&&(!cond||r.condition===cond)&&trimMatches(r.version,ctx.trim)&&fuelMatches(r,ctx.fuel)&&(!ctx.motor||has(r.version,ctx.motor)||has(r.version,ctx.motor+'cv'))&&(!ctx.year||r.year.includes(ctx.year))):[];
-   const listed=matches.filter(r=>r.status==='listed');const incoming=matches.filter(r=>r.status==='incoming');
-   const newRows=listed.filter(r=>r.condition==='nuovo'&&r.price!==null);
-   const shownAt=fresh?new Date(snapshot.checkedAt).toLocaleString('it-IT',{timeZone:'Europe/Rome',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'';
-   if(type==='price'&&(!cond||cond==='nuovo')&&!newRows.length){
-     const p=listPrice(ctx,q);if(p){
-       if(!cond){const k=listed.filter(r=>r.condition==='km0'&&r.price!==null);if(k.length){let cheapest=k.sort((a,b)=>a.price-b.price)[0];p.text+='\nIn catalogo risultano anche KM0 da '+money(cheapest.price)+' (rilevazione '+shownAt+').';p.links.push({label:'Vedi la KM0 da '+money(cheapest.price),url:cheapest.url});}}
-       p.links.push(...links);return p;
-     }
-   }
-   if(type==='price'){
-     let candidates=(newRows.length&&!cond?newRows:listed.filter(r=>r.price!==null));
-     if(!candidates.length&&incoming.length)candidates=incoming.filter(r=>r.price!==null);
-     if(candidates.length){
-       const sorted=candidates.sort((a,b)=>a.price-b.price),unique=new Map();
-       for(const r of sorted){const k=norm(r.version)+'|'+r.condition+'|'+r.price+'|'+r.status;if(!unique.has(k))unique.set(k,r);}
-       const vals=[...unique.values()];const lines=vals.slice(0,12).map(r=>r.version+' ('+(r.status==='incoming'?'in anteprima':r.condition.toUpperCase()==='KM0'?'KM0':r.condition)+'): '+money(r.price));
-       return {text:'Prezzi pubblicati per '+title+' (rilevazione '+shownAt+'):\n'+lines.join('\n')+(vals.length>12?'\nAltre versioni nel catalogo.':'')+'\nPrezzi e disponibilità da confermare.',links:[...vals.slice(0,12).map(r=>({label:r.version+' - '+money(r.price),url:r.url})),...links]};
-     }
-   }
-   if(type==='stock'&&matches.length){
-     // Each listing is a separate card with its own link; reserved items excluded, upcoming labeled.
-     const ordered=[...listed,...incoming].sort((a,b)=>(a.status==='incoming')-(b.status==='incoming')||(a.price??1e9)-(b.price??1e9));
-     const max=30;return {text:'Per '+title+' risultano '+ordered.length+' annunci'+(covered?'':' nella rilevazione parziale')+' sul sito Contauto ('+shownAt+').'+(incoming.length?' '+incoming.length+' in anteprima o in arrivo.':'')+'\nLa disponibilità effettiva va confermata.',cards:ordered.slice(0,max).map(r=>({title:r.title,version:r.version,details:[r.condition==='km0'?'KM0':r.condition,r.status==='incoming'?'Anteprima o in arrivo':'',r.km,r.year,r.price===null?'Prezzo su richiesta':money(r.price)].filter(Boolean).join(' - '),url:r.url})),links:ordered.length>max?links:[]};
-   }
-   return {text:(!fresh?'Non ho una rilevazione recente del catalogo. ':covered?'Non risultano annunci corrispondenti ai filtri nell’ultima rilevazione. ':'Non ho ancora dati verificati per questo modello. ')+(type==='price'?'Puoi verificare il prezzo attuale sul sito.':'Puoi verificare la disponibilità sul sito.'),links};
+
+ let snapshot=null,lastAttempt=0,inflight=null;
+ const detail=/^https:\/\/www\.contauto\.it\/auto\/(?:nuove-pronta-consegna|usate|km0|km-zero|km-0)\/[a-z0-9-]+\/[a-z0-9-]+\/[a-z0-9-]+\/[a-z0-9-]+\/[a-z0-9-]+\/[0-9]+\/$/i;
+ function safePhoto(raw){
+   // Only first-party mirrored photos are embedded; external images are click-to-open.
+   if(typeof raw!=='string'||raw.length>1500)return '';
+   if(/^images\/[0-9]+\.(?:jpg|jpeg|webp|png)$/i.test(raw))return raw;
+   try{const u=new URL(raw);return u.protocol==='https:'&&['www.contauto.it','contauto.it','cdn.dealerk.it','cdnwp.dealerk.com','webspark-assets.dealerk.com'].includes(u.hostname)&&!u.username&&!u.password&&(!u.port||u.port==='443')?u.href:''}catch{return ''}
  }
- function resolveBrand(q){if(!snapshot)return [];const found=new Map();for(const r of snapshot.vehicles){const name=r.brand.replace(/-/g,' ');if(has(q,name)){const title=r.title.split(' ')[0];found.set(name,title);}}return [...found.values()];}
- function resolveModel(q,brand){
-   if(!snapshot)return null;
-   const names=new Map();for(const r of snapshot.vehicles){if(brand&&dash(brand)!==r.brand)continue;const a=norm(r.title),m=norm(r.model);if(has(q,a)||has(q,m)&&(!/^\d$/.test(m)||brand))names.set(r.brand+'/'+r.model,r);}
-   if(names.size!==1)return null;const r=[...names.values()][0],brandName=r.title.split(' ')[0];return {brand:brandName,model:r.title.slice(brandName.length).trim(),key:r.title,rows:[]};
+ function validate(s){
+   if(!s||typeof s.checkedAt!=='string'||!Number.isFinite(Date.parse(s.checkedAt))||Date.parse(s.checkedAt)>Date.now()+60000||!Array.isArray(s.vehicles)||s.vehicles.length>3000||s.source!==ROOT||typeof s.complete!=='boolean')return null;
+   const authoritative=s.authoritative===true&&s.origin==='authorized-feed';
+   const seen=new Set(),rows=[];
+   for(const r of s.vehicles){
+     if(!r||!detail.test(r.url)||!/^\d+$/.test(r.id)||!r.url.endsWith('/'+r.id+'/')||seen.has(r.id)||!['nuovo','usato','km0'].includes(r.condition)||!['listed','incoming','reserved','sold','available','unknown'].includes(r.status)||!['brand','model','title','version','fuel','km','year'].every(k=>typeof r[k]==='string'&&r[k].length<=200)||!(r.price===null||Number.isInteger(r.price)&&r.price>=1000&&r.price<=5000000))return null;
+     if(!/^[a-z0-9-]+$/.test(r.brand)||!/^[a-z0-9-]+$/.test(r.model))return null;
+     const path=r.url.split('/');if(path[6]!==r.brand||path[7]!==r.model)return null;
+     const status=r.status==='available'&&!authoritative?'listed':r.status;
+     const verifiedAt=Date.parse(r.verifiedAt||'');
+     if(status==='available'&&(!Number.isFinite(verifiedAt)||Math.abs(Date.parse(s.checkedAt)-verifiedAt)>FEED_MAX_AGE))return null;
+     seen.add(r.id);rows.push({...r,status,body:typeof r.body==='string'?r.body.slice(0,100):'',gearbox:typeof r.gearbox==='string'?r.gearbox.slice(0,100):'',seats:Number.isInteger(r.seats)&&r.seats>=1&&r.seats<=20?r.seats:null,image:safePhoto(r.image),neopatentati:r.neopatentati===true});
+   }
+   return {checkedAt:s.checkedAt,source:ROOT,complete:s.complete,coverage:Array.isArray(s.coverage)?s.coverage.filter(x=>typeof x==='string'&&/^[a-z0-9-]+(?:\/[a-z0-9-]+)?$/.test(x)).slice(0,1000):[],conditionCoverage:Array.isArray(s.conditionCoverage)?s.conditionCoverage.filter(x=>['usato','km0','nuovo'].includes(x)):[],authoritative,vehicles:rows};
  }
- return {setSnapshot,refresh,detect,condition,query,listPrice,resolveModel,resolveBrand};
+ function setSnapshot(s){const v=validate(s);if(v&&(!snapshot||Date.parse(v.checkedAt)>=Date.parse(snapshot.checkedAt)))snapshot=v;return Boolean(v)}
+ function clearSnapshot(){snapshot=null;lastAttempt=0;}
+ async function refresh(){
+   if(typeof fetch!=='function')return;
+   if(inflight)return inflight;
+   // Same public resource for every user; single-flight and a bounded refresh interval.
+   if(Date.now()-lastAttempt<30000)return;lastAttempt=Date.now();
+   const get=async u=>{let timer;try{const controller=new AbortController();timer=setTimeout(()=>controller.abort(),3500);const r=await fetch(u,{credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',signal:controller.signal,redirect:'error'});if(r.ok){const t=await r.text();if(t.length<2500000)setSnapshot(JSON.parse(t))}}catch{}finally{clearTimeout(timer)}};
+   inflight=Promise.all([get('./inventory.json'),get(RAW+'?v='+Math.floor(Date.now()/30000))]);try{await inflight}finally{inflight=null}
+ }
+ function detect(q,technical=false){const a=ConnyNLU.analyze(q);return a.route==='price'?'price':a.route==='stock'?'stock':'';}
+ function condition(q){return ConnyNLU.find(ConnyNLU.normalize(q),ConnyNLU.conds)[0]||'';}
+ function fuelOf(r){const x=norm(r.fuel+' '+r.version);if(/\b(reev|range extender)\b/.test(x))return 'reev';if(/\b(phev|plug in|dm i|shs p)\b/.test(x))return 'plug-in';if(/\b(full hybrid|shs h|hev)\b/.test(x))return 'full-hybrid';if(/\b(ibrid[ao]|hybrid|mhev)\b/.test(x))return 'hybrid';if(/\b(elettrica|elettrico|bev|electric)\b/.test(x))return 'bev';if(/\b(diesel|gasolio|bluehdi|tdi)\b/.test(x))return 'diesel';if(/\b(gpl)\b/.test(x))return 'gpl';if(/\b(benzina|puretech|tsi|tgdi)\b/.test(x))return 'benzina';return ''}
+ const gearboxOf=r=>{const x=norm(r.gearbox+' '+r.version);if(/\b(manuale|manual|manuali|5 marce|6 marce)\b/.test(x))return 'manuale';if(/\b(automatic[ao]|auto|aut|eat6|eat8|at6|at8|dsg|dct|edcs6|e dcs6|edcs7|cvt|7dct|6dct)\b/.test(x)||fuelOf(r)==='bev')return 'automatico';return ''};
+ const kmOf=r=>{const x=String(r.km).match(/^\s*([\d., ]+)\s*(?:km)?\s*$/i);return x?Number(x[1].replace(/[^\d]/g,'')):null};
+ function bodyOf(r){
+   let q=norm(r.body+' '+r.title+' '+r.version);
+   if(/\b(station wagon|wagon|touring|sw|combi)\b/.test(q))return 'station wagon';
+   if(/\b(suv|crossover|fuoristrada)\b/.test(q))return 'suv';
+   if(/\b(monovolume|multispazio|mpv)\b/.test(q))return 'monovolume';
+   if(/\b(furgone|van|commerciale|cassone)\b/.test(q))return 'commerciale';
+   if(/\b(berlina tre volumi|sedan)\b/.test(q))return 'berlina';
+   if(/\b(berlina due volumi|utilitaria)\b/.test(q))return 'utilitaria';
+   return '';
+ }
+ function sameModel(r,m){
+   if(!m)return true;if(dash(m.brand)!==r.brand)return false;
+   const key=dash(r.model), base=m.slug||dash(m.model);
+   if(key!==base&&!key.startsWith(base+'-')&&!m.aliases?.some(a=>dash(a)===key))return false;
+   // Suppress sibling models, e.g. 208 versus 2008, Seal versus Seal U/Seal 6, 308 versus 308 SW.
+   if(m.body&&bodyOf(r)!==m.body)return false;
+   const variants=ConnyNLU.rows.filter(x=>x.brand===m.brand&&x.key!==m.key&&x.slug!==base&&x.slug.startsWith(base+'-'));
+   if(variants.some(x=>key===x.slug||key.startsWith(x.slug+'-')))return false;
+   if(!m.body&&['308','octavia','seal-6-dm-i'].includes(base)&&bodyOf(r)==='station wagon')return false;
+   return true;
+ }
+ function rowCategories(r){
+   const b=bodyOf(r),candidates=ConnyNLU.rows.filter(m=>sameModel(r,m));
+   const cats=new Set(candidates.flatMap(m=>m.categories));
+   if(b){if(b!=='station wagon')cats.delete('station wagon');cats.add(b)}
+   if(b==='station wagon'||b==='suv'||b==='monovolume')cats.add('famiglia');
+   if(r.neopatentati)cats.add('neopatentati');else cats.delete('neopatentati');
+   return cats;
+ }
+ function matches(r,p,{relax=''}={}){
+   if(!['listed','available'].includes(r.status)||r.status==='available'&&Date.now()-Date.parse(r.verifiedAt)>FEED_MAX_AGE)return false;
+   const conditions=p.conditions?.length?p.conditions.filter(x=>x!=='nuovo'):['usato','km0'];
+   if(!conditions.includes(r.condition)||p.brand&&dash(p.brand)!==r.brand||p.model&&!sameModel(r,p.model))return false;
+   const cats=rowCategories(r);
+   const wanted=(p.categories||[]).filter(c=>c!=='efficiente');
+   if(wanted.length&&!wanted.some(c=>cats.has(c)))return false;
+   if(p.categories?.includes('neopatentati')&&!r.neopatentati)return false;
+   if(p.categories?.includes('efficiente')&&!p.fuel&&!['hybrid','full-hybrid','plug-in','reev','bev'].includes(fuelOf(r)))return false;
+   if(p.fuel&&relax!=='fuel'&&!ConnyNLU.fuelCompatible(p.fuel,[fuelOf(r)]))return false;
+   if(p.excludedFuel&&(!fuelOf(r)||ConnyNLU.fuelCompatible(p.excludedFuel,[fuelOf(r)])))return false;
+   if(p.gear&&relax!=='gear'&&gearboxOf(r)!==p.gear)return false;
+   if(p.budget!=null&&relax!=='budget'&&(r.price===null||r.price>p.budget))return false;
+   if(p.maxKm!=null&&relax!=='maxKm'&&(kmOf(r)===null||kmOf(r)>p.maxKm))return false;
+   if(p.minSeats&&(!r.seats||r.seats<p.minSeats))return false;
+   if(p.trim&&!has(r.version,p.trim))return false;
+   if(p.year&&!r.year.includes(p.year))return false;
+   if(p.motor&&!has(r.version,p.motor)&&!has(r.version,p.motor+'cv'))return false;
+   return true;
+ }
+ function linksFor(p){
+   const model=p.model,brand=p.brand||model?.brand;
+   const b=brand?dash(brand):'tutte-marche',m=model?.slug||'tutti-modelli';
+   // Dealer's verified SEO paths: exact brand + model, separately for USED and KM0.
+   const selection=p.conditions?.length?p.conditions:['usato','km0'];
+   return selection.map(c=>{
+     const root=c==='usato'?'usate':c==='km0'?'km0':'nuove-pronta-consegna';
+     const label=(model?.key||brand||'Vetture')+' '+(c==='usato'?'usate':c==='km0'?'KM0':'nuove in pronta consegna');
+     return {label,url:SITE+'/auto/'+root+'/'+(model?'tutte-citta/'+b+'/'+m+'/':brand?'tutte-citta/'+b+'/':c==='usato'?'tutte-citta/tutte-marche/tutti-modelli/':'')};
+   });
+ }
+ function freshState(){if(!snapshot)return {fresh:false,authoritative:false};const age=Date.now()-Date.parse(snapshot.checkedAt);return {fresh:age>=-60000&&age<=(snapshot.authoritative?FEED_MAX_AGE:PUBLIC_MAX_AGE),authoritative:snapshot.authoritative}}
+ function card(r){
+   const fuel=ConnyNLU.fuelName[fuelOf(r)]||r.fuel,gear=gearboxOf(r);
+   return {title:r.title,version:r.version,details:[r.condition==='km0'?'KM0':'Usata',fuel,gear&&'Cambio '+gear,r.km,r.year,r.price===null?'Prezzo su richiesta':money(r.price),r.status==='available'?'Disponibilità verificata dal feed':'Annuncio pubblicato, da confermare'].filter(Boolean).join(' - '),url:r.url,image:r.image,condition:r.condition,price:r.price,km:kmOf(r),fuel:fuelOf(r),gear,year:r.year,id:r.id};
+ }
+ function query(p,q,type){
+   p={...p,model:p.model||p.group||null,conditions:p.conditions||[p.condition].filter(Boolean)};
+   const title=p.model?.key||p.brand||'la tua ricerca',links=linksFor(p),info=ConnyNLU.summary(p),fresh=freshState();
+   const filtered=fresh.fresh?snapshot.vehicles.filter(r=>matches(r,p)).sort((a,b)=>(a.price??1e9)-(b.price??1e9)):[];
+   const shownAt=fresh.fresh?new Date(snapshot.checkedAt).toLocaleString('it-IT',{timeZone:'Europe/Rome',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'';
+   const listCond=p.conditions?.length?p.conditions:['usato','km0'];
+   const covered=fresh.fresh&&(snapshot.complete&&(!snapshot.conditionCoverage.length||listCond.every(c=>snapshot.conditionCoverage.includes(c)))||!!p.brand&&snapshot.coverage.includes(dash(p.brand))||!!p.model&&snapshot.coverage.includes(dash(p.brand)+'/'+p.model.slug));
+   const selected=p.model?.key||p.brand||'queste vetture';
+   if(type==='price'&&p.conditions?.includes('nuovo')&&!p.conditions?.some(c=>c!=='nuovo')&&p.model&&(!filtered.length||p.conditions.includes('nuovo'))){
+     const result=listPrice({...p,group:p.model},q);if(result){result.links.push(...links);return result;}
+   }
+   if(filtered.length){
+     const confirmed=filtered.filter(r=>r.status==='available').length;
+     const limit=30,shown=filtered.slice(0,limit);
+     const intro=type==='price'?'Prezzi pubblicati per '+selected:'Per '+title+' ho trovato '+filtered.length+' '+(filtered.length===1?'annuncio':'annunci');
+     return {text:intro+' (rilevazione '+shownAt+').'+(info?' Filtri: '+info+'.':'')+(covered?'':' La rilevazione non copre tutto il catalogo.')+(confirmed===filtered.length?' Disponibilità verificata dal feed alla data indicata.':' Gli annunci pubblicati non certificano la disponibilità effettiva.')+(filtered.length>limit?' Mostro i primi '+limit+' risultati.':''),cards:shown.map(card),links:confirmed===filtered.length&&filtered.length<=limit?[]:links};
+   }
+   const intro=!fresh.fresh?(type==='price'?'Non riesco a verificare il prezzo attuale di ':'Non riesco a verificare in tempo reale la disponibilità di ')+selected+'.':covered?'Nell’ultima rilevazione non risultano annunci che rispettino tutti i criteri.':'Non ho dati sufficienti per confermare la disponibilità di '+selected+'.';
+   // Never claim a match or a negative inventory result from a partial/expired snapshot.
+   let text=intro+(info?' Ho mantenuto questi criteri: '+info+'.':'')+' Verifica personalmente '+(type==='price'?'il prezzo e la disponibilità':'la disponibilità')+' sul sito di Contauto Due'+(info?', applicando gli altri filtri nella pagina.':'.');
+   // Evidence-based alternatives: relax exactly one explicit criterion, clearly label it.
+   if(fresh.fresh&&covered){for(const [k,label] of [['budget','oltre il budget'],['maxKm','con più chilometri'],['gear','con cambio diverso o non indicato'],['fuel','con alimentazione diversa']]){
+      if(p[k]==null||p[k]==='')continue;
+      const alts=snapshot.vehicles.filter(r=>matches(r,p,{relax:k})).sort((a,b)=>(a.price??1e9)-(b.price??1e9)).slice(0,3);
+      if(alts.length){return {text:text+' Possibili alternative '+label+' (non corrispondenze esatte):',cards:alts.map(card),links}}
+   }}
+   return {text,links};
+ }
+ function resolveBrand(q){return ConnyNLU.brandOf(ConnyNLU.normalize(q))}
+ function resolveModel(q,brand){const m=ConnyNLU.modelsOf(ConnyNLU.normalize(q),brand?[brand]:[])[0];return m?{...m,rows:[]}:null;}
+ return {setSnapshot,clearSnapshot,refresh,detect,condition,query,listPrice,resolveModel,resolveBrand,linksFor,matches,freshState};
 })();

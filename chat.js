@@ -43,7 +43,7 @@
   }
   function clearInput(){input.value='';resizeInput();}
   const url=(raw,photo=false)=>{
-    if(photo)return '';
+    if(photo&&/^images\/[0-9]+\.(?:jpg|jpeg|webp|png)$/i.test(raw))return './'+raw;
     
     try{
       const u=new URL(raw);
@@ -62,7 +62,7 @@
   }
   function render(result){
     const r=message(result.text||'Non ho ricevuto una risposta. Riprova.','ai',false);
-    if((result.cards||[]).length){const list=el('div','links');for(const v of result.cards){const card=el('div','catalog-card');card.append(el('strong','catalog-title',v.title),el('div','catalog-version',v.version),el('div','catalog-details',v.details));const a=makeLink('Guarda la vettura',v.url);if(a)card.append(a);list.append(card);}r.body.append(list);}
+    if((result.cards||[]).length){const list=el('div','links');for(const v of result.cards){const card=el('div','catalog-card');card.append(el('strong','catalog-title',v.title),el('div','catalog-version',v.version),el('div','catalog-details',v.details));const photo=url(v.image,true);if(photo){if(photo.startsWith('./images/')){const img=el('img','catalog-photo');img.src=photo;img.loading='lazy';img.alt='Foto '+v.title;card.append(img);}else{const l=el('a','chat-link','Guarda la foto');l.href=photo;l.target='_blank';l.rel='noopener noreferrer';card.append(l);}}const a=makeLink('Guarda la vettura',v.url);if(a)card.append(a);list.append(card);}r.body.append(list);}
     if((result.links||[]).length){const l=el('div','links');for(const v of result.links){const a=makeLink(v.label,v.url);if(a)l.append(a);}r.body.append(l);}
     revealReply(r.row);
   }
@@ -76,11 +76,10 @@
     message(q,'user');
     const loading=message('');const dots=el('div','typing');dots.setAttribute('aria-label','Conny sta elaborando');
     for(let i=0;i<3;i++)dots.append(el('span'));loading.bubble.append(dots);
-    try{await new Promise(resolve=>setTimeout(resolve,300));if(ConnyCatalog.detect(q)||/\b(prezzo|stock|disponibile|costa|viene)\b/i.test(q))await ConnyCatalog.refresh();const result=ConnyPreview.answer(q);loading.row.remove();render(result);}
+    try{await new Promise(resolve=>setTimeout(resolve,300));if(ConnyPreview.needsInventory(q))await ConnyCatalog.refresh();const result=ConnyPreview.answer(q);loading.row.remove();render(result);}
     catch(err){loading.row.remove();message('Non riesco a rispondere in questo momento. Riprova tra poco.');}
     finally{root.classList.remove('thinking');root.classList.add('speaking');busy=false;send.disabled=false;speechTimer=setTimeout(()=>root.classList.remove('speaking'),2100);}
   }
-  ConnyCatalog.refresh();
   window.addEventListener('pageshow',e=>{if(e.persisted)window.location.reload();});
   form.addEventListener('submit',e=>{e.preventDefault();ask(input.value);});
   input.addEventListener('input',resizeInput);

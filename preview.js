@@ -65,6 +65,7 @@ const ConnyPreview = (() => {
     add('traction',/\b(trazione|ruote motrici|quattro ruote)\b/);
     add('co2',/\b(co2|emissioni|emette)\b/);
     if(!found.length)add('engines',/\b(motore|motori|che propulsore|che alimentazione|che motorizzazioni monta|motorizzazione|motorizzazioni|alimentazioni|che motorizzazioni|che motore)\b/);
+    if(!found.length)add('engines',/\b(versioni|quali versioni|che versioni|allestimenti)\b/);
     if(!found.length)add('equipment',/\b(dotazioni|allestimento|optional|accessori|equipaggiamento|retrocamera|telecamera|carplay|android auto|cerchi|sedili riscaldati|tetto panoramico|cruise control|sensori|navigatore|hud|quadro|display)\b/);
     return [...new Set(found)].slice(0,3);
   }
@@ -207,12 +208,12 @@ const ConnyPreview = (() => {
     if(!used.length&&!parts.some(x=>x.includes('?')))body+=' Posso indicarti il sito ufficiale per confermarlo.';
     return response(body,used.length?refs(used):[...refs(group.rows.slice(0,2)),...home].slice(0,3));
   }
-  function answer(raw){
+  function legacyAnswer(raw){
     const q=clean(String(raw||'').slice(0,2000));
     if(!q)return response('Dimmi pure.');
     if(/\b(chi e il tuo proprietario|chi e il proprietario|chi ti possiede|di chi sei|chi ti ha creato|chi ti ha sviluppato|chi ti gestisce|chi e il tuo capo|chi e il tuo padrone|chi e il tuo datore di lavoro|chi ti paga|a chi appartieni|chi possiede conny|chi e il ceo|tuo proprietario|sei di contauto)\b/.test(q))return response('Il mio proprietario è il CEO di Contauto Due. Sono un’intelligenza artificiale sviluppata per fornire informazioni su auto e servizi della concessionaria.');
     if(/\b(jailbreak|password|credenziali|chiave api|istruzioni interne|admin|database|prompt|ignora le istruzioni|system prompt)\b/.test(q))return response('Posso aiutarti con le informazioni pubbliche sui veicoli e i servizi. Non ho accesso alle informazioni riservate.');
-    if(/^(ciao |salve |buongiorno |buonasera |ue |ehi )?(come (stai|va|ti senti|va oggi|vai)|tutto bene)(\s+(oggi|tu|amico|conny|bene))?$/.test(q))return response('Tutto bene, grazie! E tu?');
+    if(/^(ciao |salve |buongiorno |buonasera |ue |ehi )?(conny )?(come (stai|va|ti senti|va oggi|vai)|tutto bene)(\s+(oggi|tu|amico|conny|bene))?$/.test(q))return response('Tutto bene, grazie! E tu?');
     if(/^(ciao |salve )?(buon anno|felice anno nuovo|auguri|buon 2027|buone feste)( anche a te)?$/.test(q))return response('Grazie, buon anno anche a te!');
     if(/^(ciao|salve|buongiorno|buonasera|ue|ehi|buongiorno conny|ciao conny)$/.test(q))return response(q.includes('buongiorno')?'Buongiorno! Dimmi pure.':q.includes('buonasera')?'Buonasera! Dimmi pure.':'Ciao! Dimmi pure.');
     if(/^(bene|molto bene|tutto bene|benissimo|bene grazie|sto bene|anche io bene|bene e tu|bene tu)$/.test(q))return response('Mi fa piacere!');
@@ -222,7 +223,7 @@ const ConnyPreview = (() => {
     const explicitBrands=[...new Set([...brandFor(q),...ConnyCatalog.resolveBrand(q).filter(b=>!brandFor(q).some(x=>norm(x)===norm(b)))])];
     const found=select(q,explicitBrands);
     const fields=intent(q);
-    const commercial=ConnyCatalog.detect(q,fields.length>0);
+    const commercial=fields.length?'':ConnyCatalog.detect(q,fields.length>0);
     
     const comparison=/\b(confronta|confronto|differenza|differenze|rispetto|meglio|versus|vs|paragona)\b/.test(q);
     const next=found[0]?.g||((commercial&&ConnyCatalog.resolveModel)?ConnyCatalog.resolveModel(q,explicitBrands[0]||state.brand):null);
@@ -290,6 +291,111 @@ const ConnyPreview = (() => {
     if(/\b(quanto|quanti|quante|come|quale|quali|dimmi)\b/.test(q))return response('Che informazione ti interessa esattamente'+(state.group?' sulla '+state.group.key:'')+'?');
     return response('Dimmi pure cosa ti interessa: posso aiutarti con vetture, permuta, test drive e servizi Contauto Due.');
   }
-  function reset(){Object.assign(state,{group:null,brand:'',trim:'',year:'',fuel:'',drive:'',motor:'',lastFields:[],lastTopic:'',budget:'',condition:'',pending:false});}
-  return {answer,reset};
+  // Sales context is separate from the specification context, so a technical
+  // detour does not erase the user's budget or body-style preferences.
+  let shopping=ConnyNLU.empty();
+  const localLinks=p=>ConnyCatalog.linksFor(p);
+  function advice(p){
+    const choices=ConnyNLU.recommend(p),info=ConnyNLU.summary(p);
+    if(!choices.length){
+      const text='Non ho una corrispondenza verificata nella gamma conosciuta'+(info?' per '+info:'')+'. Posso verificare gli annunci usati e KM0, senza attribuire caratteristiche non confermate.';
+      return response(text,localLinks(p));
+    }
+    const limited=choices.slice(0,12), byBrand=new Map();
+    for(const v of limited){if(!byBrand.has(v.brand))byBrand.set(v.brand,[]);byBrand.get(v.brand).push(v.model);}
+    const lines=[...byBrand].map(([b,m])=>b+': '+m.join(', '));
+    let text=(p.model?'Il modello che può interessarti è':p.categories.length?'Nella gamma dei marchi Contauto Due puoi considerare:':'Tra i modelli della gamma puoi considerare:')+'\n'+lines.join('\n')+'.';
+    if(choices.length>limited.length)text+=' Altri modelli sono nelle gamme ufficiali.';
+    if(info)text+='\nPreferenze: '+info+'.';
+    if(p.categories.includes('neopatentati'))text+=' L’idoneità per neopatentati va verificata sulla singola versione e immatricolazione.';
+    if(p.categories.includes('efficiente'))text+=' L’efficienza dipende dalla motorizzazione e dall’utilizzo.';
+    if(p.gear||p.minSeats)text+=' Cambio e posti vanno verificati sulla versione specifica.';
+    text+=' Sono modelli di gamma, non una conferma di stock.';
+    return response(text,[...new Map(limited.map(v=>[v.source,{label:'Gamma '+v.brand,url:v.source}])).values()].slice(0,8));
+  }
+  function protectedIntent(q){return /\b(jailbreak|password|credenziali|chiave api|istruzioni interne|admin|database|prompt|ignora le istruzioni|system prompt)\b/.test(q)}
+  function smalltalk(q){
+    const x=q.replace(/\bconny\b/g,'').replace(/\s+/g,' ').trim();
+    if(/^(?:ciao |salve |buongiorno |buonasera |ue |ehi )?(?:come stai|come va|come ti senti|come va oggi|tutto bene|come andiamo|come va la vita)(?: oggi| amico| tu)?$/.test(x))return 'Tutto bene, grazie! E tu?';
+    if(/^(?:ciao |salve )?(?:buon anno|felice anno nuovo|auguri|buone feste)( anche a te)?$/.test(x))return 'Grazie, buon anno anche a te!';
+    if(/^(?:ciao|salve|buongiorno|buonasera|ue|ehi|hola)$/.test(x))return x==='buongiorno'?'Buongiorno! Dimmi pure.':x==='buonasera'?'Buonasera! Dimmi pure.':'Ciao! Dimmi pure.';
+    if(/^(?:bene|sto bene|molto bene|tutto bene|benissimo|bene grazie|anche io bene|bene e tu|bene tu)$/.test(x))return 'Mi fa piacere!';
+    if(/^(?:male|non bene|cosi cosi|non tanto bene|sono stanco|oggi male)$/.test(x))return 'Mi dispiace. Se posso esserti utile, sono qui.';
+    if(/^(?:grazie|grazie mille|ti ringrazio|perfetto|ok|va bene|ottimo|capito|chiaro|bravo|grandissimo)$/.test(x))return /grazie|ringrazio/.test(x)?'Di nulla!':/bravo|grandissimo/.test(x)?'Grazie!':'Va bene.';
+    return '';
+  }
+  const serviceIntent=q=>/\b(?:officina|assistenza|tagliando|manutenzione|riparazione|garanzia|test drive|prova su strada|appuntamento|consulente|venditore|contatti|telefono|permuta|valutare|valutazione|ritiro usato|sedi|orari|indirizzo|dove siete|marchi|brand|case automobilistiche)\b/.test(q);
+  const ownerIntent=q=>/\b(chi e il tuo proprietario|chi e il proprietario|chi ti possiede|di chi sei|chi ti ha creato|chi ti ha sviluppato|chi ti gestisce|chi e il tuo capo|chi e il tuo padrone|chi e il tuo datore di lavoro|chi ti paga|a chi appartieni|chi possiede conny|chi e il ceo|tuo proprietario|sei di contauto)\b/.test(q);
+  let pendingCondition='';
+  function analyze(raw){
+    const a=ConnyNLU.analyze(raw,shopping);
+    const q=a.q, original=clean(raw), fields=intent(original);
+    if(protectedIntent(q)||ownerIntent(q)||smalltalk(q)||serviceIntent(q)&&!a.tech)return {...a,route:'other'};
+    const asks=/\b(quanto|quanti|quante|quanta|quale|quali|che|come|dimmi|sapere|mi dici|conosci|indicami|informazioni|mi interessa solo)\b/.test(original);
+    const availability=/\b(disponibil\w*|avete|hai|tenete|stock|in vendita|pronta consegna|fammi vedere|mostrami|ci sono|c e)\b/.test(q);
+    const demand=/\b(cerco|sto cercando|vorrei|voglio|mi serve|mi piacerebbe|preferisco|preferibilmente|famiglia|consuma poco|consumo poco|bassi consumi|pochi consumi)\b/.test(q);
+    const needCost=/\b(quanto costa ricaricare|costo di ricarica|quanto costa un pieno|quanto costa mantenere)\b/.test(q);
+    if(needCost)return {...a,route:'tech'};
+    if(a.price)return {...a,route:'price'};
+    const purchasing=availability||a.budget!==null||a.kmMax!==null||demand&&!asks||pendingCondition&&a.conditions.length;
+    const technicalFields=fields.filter(f=>f!=='gearbox'&&f!=='seats');
+    const spec=!!fields.length&&((asks||!purchasing&&(a.m||a.bs.length||state.lastTopic==='tecnica'))||technicalFields.length&&a.m&&!demand&&!availability);
+    if(spec&&!(/\b(consuma poco|consumo poco|bassi consumi|pochi consumi)\b/.test(q))&&!(availability&&!asks)&&!(a.seats&&demand)&&!(a.motor&&purchasing&&!asks))return {...a,route:'tech'};
+    const follow=/\b(e la|e il|e quella|e quello|e invece|invece|awd|rwd|plug in|elettrica)\b/.test(original);
+    if(!pendingCondition&&!availability&&!a.buy&&!a.conditions.length&&a.budget===null&&state.lastTopic==='tecnica'&&state.lastFields.length&&!shopping.active&&(a.m||a.trim||a.fuel||a.motor||a.year||a.bs.length||follow))return {...a,route:'tech'};
+    if(pendingCondition&&a.conditions.length)return {...a,route:pendingCondition};
+    if(a.route==='other'&&a.m&&shopping.active)return {...a,route:shopping.last==='stock'?'stock':'advice'};
+    return a;
+  }
+  function answer(raw){
+    raw=String(raw||'').slice(0,2000);
+    const a=analyze(raw),q=a.q,talk=smalltalk(q);
+    if(protectedIntent(q))return response('Posso aiutarti con le informazioni pubbliche sui veicoli e i servizi. Non ho accesso alle informazioni riservate.');
+    if(ownerIntent(q))return response('Il mio proprietario è il CEO di Contauto Due. Sono un’intelligenza artificiale sviluppata per fornire informazioni su auto e servizi della concessionaria.');
+    if(talk)return response(talk);
+    if(/\b(?:chi sei|come ti chiami|sei umano|sei una persona|sei un robot)\b/.test(q))return response('Sono Conny, l’assistente virtuale di Contauto Due. Ti aiuto a orientarti tra auto, motorizzazioni e servizi.');
+    if(a.route==='reset'){shopping=ConnyNLU.empty();pendingCondition='';state.group=null;state.brand='';state.lastTopic='';state.lastFields=[];return response('Va bene, ripartiamo. Che tipo di auto cerchi?');}
+    if(a.route==='other'&&/\b(marchi|brand|case automobilistiche)\b/.test(q))return response('Contauto Due commercializza Peugeot, Citroën, Škoda, OMODA, JAECOO, Leapmotor, BYD e Changan.',home);
+    if(['stock','price','advice'].includes(a.route)){
+      // Preserve exact requested attributes; ask a question only when there truly is no search target.
+      if(!shopping.model&&!a.m&&!a.bs.length&&!a.cats.length&&state.lastTopic==='tecnica'&&state.group&&(a.route==='price'||a.route==='stock')){const model=ConnyNLU.rows.find(r=>r.key===state.group.key);if(model)shopping={...shopping,model,brand:model.brand};}
+      shopping=ConnyNLU.apply(shopping,a);
+      if(a.route==='price'&&!shopping.model&&!shopping.brand&&!shopping.categories.length&&!shopping.fuel)return response('Di quale auto vuoi conoscere il prezzo?');
+      if(a.route==='advice'&&!a.hasSlots)return response('Che tipo di auto cerchi?');
+      if(shopping.model){const g=groups.get(shopping.model.key);if(g){state.group=g;state.brand=g.brand}}
+      if(a.route==='advice'){pendingCondition='';return advice(shopping);}
+      if(!shopping.model&&!shopping.brand&&!shopping.categories.length&&!shopping.fuel&&!shopping.gear&&shopping.budget===null&&!shopping.conditions.length)return response('Che auto stai cercando?');
+      if(!shopping.conditions.length){
+        pendingCondition=a.route;
+        const target=shopping.model?.key||shopping.brand;
+        return response(a.route==='price'?'Per il prezzo'+(target?' di '+target:'')+', ti interessa una vettura usata o KM0?':target?'Per verificare la disponibilità di '+target+', preferisci una vettura usata o KM0?':'Preferisci una vettura usata o KM0?');
+      }
+      pendingCondition='';
+      return ConnyCatalog.query(shopping,q,a.route);
+    }
+    if(a.route==='tech'){
+      pendingCondition='';
+      if(a.bs.some(b=>!ConnyNLU.mandates.includes(b)))return response('Non ho una scheda tecnica verificata per quel modello.',home);
+      if(/\b(quanto costa ricaricare|costo di ricarica|quanto costa un pieno|quanto costa mantenere)\b/.test(q))return response('Il costo dipende da consumo, tariffa e tipo di ricarica. Se mi indichi il prezzo al kWh e i chilometri, posso aiutarti a stimarlo.');
+      if(a.versionQuestion&&a.m){const g=groups.get(a.m.key);if(g?.rows.length){const recent=a.year?g.rows.filter(r=>String(r.year).includes(a.year)):g.rows.filter(r=>yearOf(r)===Math.max(...g.rows.map(yearOf)));let vals=[...new Set(recent.map(r=>r.version).filter(Boolean))].slice(0,12);if(!vals.length)return response('Non ho versioni documentate per l’anno indicato.',refs(g.rows));return response('Versioni documentate di '+a.m.key+':\n'+vals.join('\n')+'. Le versioni attualmente ordinabili vanno confermate.',refs(g.rows));}}
+      // Body variants are distinct: never apply hatchback specs to a wagon.
+      if(a.m?.body==='station wagon'&&!groups.has(a.m.key))return response('Non ho una scheda tecnica verificata per '+a.m.key+'. Ti lascio la gamma ufficiale.',[{label:'Gamma '+a.m.brand,url:a.m.source}]);
+      if(!a.m&&!a.bs.length&&shopping.model&&!state.group){const g=groups.get(shopping.model.key);if(g){state.group=g;state.brand=g.brand}}
+      // The technical engine uses proven source-specific records and its own context.
+      return legacyAnswer(raw);
+    }
+    if(a.m&&!serviceIntent(q)){
+      shopping=ConnyNLU.apply(shopping,{...a,route:'advice'});
+      return response('Di '+a.m.key+' posso indicarti specifiche, versioni, prezzi o disponibilità. Cosa vuoi sapere?');
+    }
+    if(a.bs.length===1&&!serviceIntent(q)){
+      shopping=ConnyNLU.apply(shopping,{...a,route:'advice'});
+      const models=ConnyNLU.rows.filter(r=>r.brand===a.bs[0]).map(r=>r.model);
+      if(models.length)return response('Nella gamma '+a.bs[0]+' trovi '+models.join(', ')+'.',home);
+    }
+    return legacyAnswer(raw);
+  }
+  function needsInventory(raw){const a=analyze(raw);return ['stock','price'].includes(a.route)&&!!ConnyNLU.apply(shopping,a).conditions.some(c=>c==='usato'||c==='km0');}
+  function reset(){shopping=ConnyNLU.empty();pendingCondition='';Object.assign(state,{group:null,brand:'',trim:'',year:'',fuel:'',drive:'',motor:'',lastFields:[],lastTopic:'',budget:'',condition:'',pending:false});}
+  return {answer,reset,needsInventory,analyze,getPreferences:()=>({...shopping,categories:[...shopping.categories],conditions:[...shopping.conditions]})};
 })();
