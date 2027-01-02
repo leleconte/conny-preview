@@ -120,7 +120,7 @@ const ConnyCatalog=(()=>{
      return {label,url:SITE+'/auto/'+root+'/'+(model?'tutte-citta/'+b+'/'+m+'/':brand?'tutte-citta/'+b+'/':c==='usato'?'tutte-citta/tutte-marche/tutti-modelli/':'')};
    });
    // With a narrow category, offer targeted model searches as well as the overall inventory.
-   if(!model&&p.categories?.length){const options=ConnyNLU.recommend(p);if(options.length>0&&options.length<=3){for(const r of options)labels.push(...linksFor({...p,model:r,brand:r.brand,categories:[]}));}}
+   if(!model&&p.categories?.length){const options=ConnyNLU.recommend(p), suggested=options.filter(r=>p.suggestedModels?.includes(r.key)), targeted=suggested.length?suggested:options.length<=4?options:[];for(const r of targeted)labels.push(...linksFor({...p,model:r,brand:r.brand,categories:[]}));}
    return labels;
  }
  function freshState(){if(!snapshot)return {fresh:false,authoritative:false};const age=Date.now()-Date.parse(snapshot.checkedAt);return {fresh:age>=-60000&&age<=(snapshot.authoritative?FEED_MAX_AGE:PUBLIC_MAX_AGE),authoritative:snapshot.authoritative}}
