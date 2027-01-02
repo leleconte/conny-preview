@@ -354,20 +354,24 @@ const ConnyPreview = (() => {
     if(ownerIntent(q))return response('Il mio proprietario è il CEO di Contauto Due. Sono un’intelligenza artificiale sviluppata per fornire informazioni su auto e servizi della concessionaria.');
     if(talk)return response(talk);
     if(/\b(?:chi sei|come ti chiami|sei umano|sei una persona|sei un robot)\b/.test(q))return response('Sono Conny, l’assistente virtuale di Contauto Due. Ti aiuto a orientarti tra auto, motorizzazioni e servizi.');
-    if(a.route==='reset'){shopping=ConnyNLU.empty();pendingCondition='';state.group=null;state.brand='';state.lastTopic='';state.lastFields=[];return response('Va bene, ripartiamo. Che tipo di auto cerchi?');}
+    if(a.route==='reset'){reset();return response('Va bene, ripartiamo. Che tipo di auto cerchi?');}
     if(a.route==='other'&&/\b(marchi|brand|case automobilistiche)\b/.test(q))return response('Contauto Due commercializza Peugeot, Citroën, Škoda, OMODA, JAECOO, Leapmotor, BYD e Changan.',home);
     if(['stock','price','advice'].includes(a.route)){
       // Preserve exact requested attributes; ask a question only when there truly is no search target.
-      if(!shopping.model&&!a.m&&!a.bs.length&&!a.cats.length&&state.lastTopic==='tecnica'&&state.group&&(a.route==='price'||a.route==='stock')){const model=ConnyNLU.rows.find(r=>r.key===state.group.key);if(model)shopping={...shopping,model,brand:model.brand};}
+      if(!a.m&&!a.bs.length&&!a.cats.length&&state.lastTopic==='tecnica'&&state.group&&(a.route==='price'||a.route==='stock')){
+        const model=ConnyNLU.rows.find(r=>r.key===state.group.key);
+        if(model){const same=shopping.model?.key===model.key;shopping={...shopping,model,brand:model.brand,categories:[],trim:state.trim|| (same?shopping.trim:''),year:state.year||(same?shopping.year:''),fuel:state.fuel||(same?shopping.fuel:''),motor:state.motor||(same?shopping.motor:'')};}
+        state.lastTopic='acquisto';
+      }
       shopping=ConnyNLU.apply(shopping,a);
       if(a.route==='price'&&!shopping.model&&!shopping.brand&&!shopping.categories.length&&!shopping.fuel)return response('Di quale auto vuoi conoscere il prezzo?');
       if(a.route==='advice'&&!a.hasSlots)return response('Che tipo di auto cerchi?');
       if(shopping.model){const g=groups.get(shopping.model.key);if(g){state.group=g;state.brand=g.brand}}
-      if(a.route==='advice'){pendingCondition='';return advice(shopping);}
+      if(a.route==='advice'){pendingCondition='';if(!a.cats.length&&!a.m&&!a.bs.length&&!a.buy&&shopping.categories.length&&(a.budget!==null||a.gear||a.fuel||a.kmMax!==null))return response('Ho aggiornato la ricerca: '+ConnyNLU.summary(shopping)+'.');return advice(shopping);}
       if(!shopping.model&&!shopping.brand&&!shopping.categories.length&&!shopping.fuel&&!shopping.gear&&shopping.budget===null&&!shopping.conditions.length)return response('Che auto stai cercando?');
       if(!shopping.conditions.length){
         pendingCondition=a.route;
-        const target=shopping.model?.key||shopping.brand;
+        const target=(shopping.model?.key||shopping.brand||'')+(shopping.trim?' '+shopping.trim.toUpperCase():'');
         return response(a.route==='price'?'Per il prezzo'+(target?' di '+target:'')+', ti interessa una vettura usata o KM0?':target?'Per verificare la disponibilità di '+target+', preferisci una vettura usata o KM0?':'Preferisci una vettura usata o KM0?');
       }
       pendingCondition='';

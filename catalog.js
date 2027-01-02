@@ -30,7 +30,8 @@ const ConnyCatalog=(()=>{
  }
  function validate(s){
    if(!s||typeof s.checkedAt!=='string'||!Number.isFinite(Date.parse(s.checkedAt))||Date.parse(s.checkedAt)>Date.now()+60000||!Array.isArray(s.vehicles)||s.vehicles.length>3000||s.source!==ROOT||typeof s.complete!=='boolean')return null;
-   const authoritative=s.authoritative===true&&s.origin==='authorized-feed';
+   // This static deployment has no authenticated inventory feed. All entries are public listings.
+   const authoritative=false;
    const seen=new Set(),rows=[];
    for(const r of s.vehicles){
      if(!r||!detail.test(r.url)||!/^\d+$/.test(r.id)||!r.url.endsWith('/'+r.id+'/')||seen.has(r.id)||!['nuovo','usato','km0'].includes(r.condition)||!['listed','incoming','reserved','sold','available','unknown'].includes(r.status)||!['brand','model','title','version','fuel','km','year'].every(k=>typeof r[k]==='string'&&r[k].length<=200)||!(r.price===null||Number.isInteger(r.price)&&r.price>=1000&&r.price<=5000000))return null;
@@ -109,14 +110,18 @@ const ConnyCatalog=(()=>{
  }
  function linksFor(p){
    const model=p.model,brand=p.brand||model?.brand;
-   const b=brand?dash(brand):'tutte-marche',m=model?.slug||'tutti-modelli';
+   const b=brand?dash(brand):'tutte-marche';
+   const m=model?.brand==='BYD'&&['Atto 2','Seal U'].includes(model.model)&&p.fuel==='plug-in'?model.slug+'-dm-i':model?.slug||'tutti-modelli';
    // Dealer's verified SEO paths: exact brand + model, separately for USED and KM0.
    const selection=p.conditions?.length?p.conditions:['usato','km0'];
-   return selection.map(c=>{
+   const labels=selection.map(c=>{
      const root=c==='usato'?'usate':c==='km0'?'km0':'nuove-pronta-consegna';
      const label=(model?.key||brand||'Vetture')+' '+(c==='usato'?'usate':c==='km0'?'KM0':'nuove in pronta consegna');
      return {label,url:SITE+'/auto/'+root+'/'+(model?'tutte-citta/'+b+'/'+m+'/':brand?'tutte-citta/'+b+'/':c==='usato'?'tutte-citta/tutte-marche/tutti-modelli/':'')};
    });
+   // With a narrow category, offer targeted model searches as well as the overall inventory.
+   if(!model&&p.categories?.length){const options=ConnyNLU.recommend(p);if(options.length>0&&options.length<=3){for(const r of options)labels.push(...linksFor({...p,model:r,brand:r.brand,categories:[]}));}}
+   return labels;
  }
  function freshState(){if(!snapshot)return {fresh:false,authoritative:false};const age=Date.now()-Date.parse(snapshot.checkedAt);return {fresh:age>=-60000&&age<=(snapshot.authoritative?FEED_MAX_AGE:PUBLIC_MAX_AGE),authoritative:snapshot.authoritative}}
  function card(r){
