@@ -43,7 +43,7 @@ const ConnyNLU=(()=>{
  add('Peugeot','308 SW','station wagon|famiglia','hybrid|plug-in|bev','308 wagon|308 station wagon|e 308 sw|trecentotto sw',{slug:'308',body:'station wagon'});
  add('Peugeot','3008','suv|famiglia','hybrid|plug-in|bev','e 3008|tremilaotto|tremila otto');
  add('Peugeot','408','suv|berlina|famiglia','hybrid|bev','e 408');
- add('Peugeot','5008','suv|famiglia','hybrid|plug-in|bev','e 5008');
+ add('Peugeot','5008','suv|famiglia','hybrid|plug-in|bev','e 5008',{seats:7});
  add('Peugeot','E-Rifter','monovolume|famiglia','bev','rifter|e rifter',{slug:'rifter'});
  for(const m of ['Partner','Expert','Boxer'])add('Peugeot',m,'commerciale','diesel|bev','e '+m,{source:'https://www.contauto.it/veicoli-commerciali/peugeot/'});
  add('Citroën','C3','utilitaria|city|neopatentati','benzina|hybrid|bev','c 3|ec3|e c3');
@@ -52,9 +52,18 @@ const ConnyNLU=(()=>{
  add('Citroën','C5 Aircross','suv|famiglia','hybrid|plug-in|bev','c 5 aircross');
  for(const m of ['Berlingo','Jumper'])add('Citroën',m,'commerciale','',m==='Berlingo'?'e berlingo':'',{source:'https://www.contauto.it/veicoli-commerciali/citroen/'});
  add('Škoda','Fabia','utilitaria|city|neopatentati','benzina');
- add('Škoda','Kamiq','suv|famiglia','benzina');
+ add('Škoda','Scala','utilitaria|famiglia','benzina');
+ add('Škoda','Kamiq','suv|famiglia','benzina','kamiq|kamik');
+ add('Škoda','Karoq','suv|famiglia','benzina|diesel','karok|karoq');
+ add('Škoda','Kodiaq','suv|famiglia','benzina|diesel|hybrid|plug-in','kodiak|kodiaq',{seats:7});
+ add('Škoda','Elroq','suv|famiglia','bev','elrok|elroq',{gear:'automatico'});
+ add('Škoda','Enyaq','suv|famiglia','bev','enyaq|eniak|enyak',{gear:'automatico'});
+ add('Škoda','Enyaq Coupé','suv|famiglia','bev','enyaq coupe|enyaq coupé|enyak coupe',{gear:'automatico'});
+ add('Škoda','Epiq','suv|city','bev','epiq|epik',{gear:'automatico'});
+ add('Škoda','Peaq','suv|famiglia','bev','peaq|peak',{gear:'automatico',seats:7});
  add('Škoda','Octavia','berlina|famiglia','benzina|diesel');
  add('Škoda','Octavia Wagon','station wagon|famiglia','benzina|diesel','octavia sw|octavia combi|octavia station wagon',{slug:'octavia',body:'station wagon',source:'https://www.contauto.it/auto/nuove/skoda/octavia/wagon-5-porte/2024/'});
+ add('Škoda','Superb Wagon','station wagon|famiglia','benzina|diesel|hybrid','superb|superb sw|superb combi|superb station wagon',{slug:'superb',body:'station wagon'});
  add('BYD','Atto 2','suv|famiglia','bev|plug-in','atto2|atto 2 dm i|atto2 dmi|atto 2 dmi');
  add('BYD','Atto 3 EVO','suv|famiglia','bev','atto 3|atto3|atto3 evo',{slug:'atto-3'});
  add('BYD','Dolphin Surf','city|utilitaria|neopatentati','bev','dolphin surf|dolphinsurf');
@@ -192,6 +201,7 @@ const ConnyNLU=(()=>{
  const fuelCompatible=(f,list)=>!f||list.includes(f)||(f==='hybrid'&&list.some(x=>['hybrid','full-hybrid','plug-in','reev'].includes(x)));
  function recommend(p){
    let cats=p.categories.filter(c=>!['efficiente','neopatentati'].includes(c)),list=rows.filter(r=>(!p.brand||r.brand===p.brand)&&(!p.model||p.model.key===r.key)&&(!cats.length||cats.some(c=>r.categories.includes(c)))&&fuelCompatible(p.fuel,r.fuels)&&(!p.excludedFuel||r.fuels.some(f=>f!==p.excludedFuel)));
+   if(p.minSeats>5)list=list.filter(r=>r.seats>=p.minSeats&&!(r.key==='Škoda Kodiaq'&&p.fuel==='plug-in'));
    if(p.categories.includes('neopatentati'))list=list.filter(r=>r.categories.includes('city')||r.categories.includes('utilitaria'));
    if(p.categories.includes('efficiente')&&!p.fuel)list=list.filter(r=>r.fuels.some(x=>['bev','hybrid','full-hybrid','plug-in','reev'].includes(x)));
    return list;
