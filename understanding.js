@@ -10,7 +10,9 @@ const ConnyNLU=(()=>{
   suv:'suv|crossover|fuoristrada|sport utility|jeep tipo suv|macchina alta|auto alta|rialzata',
   city:'city car|citycar|minicar|macchinina|piccola da citta|auto da citta|macchina piccola|per la citta|facile da parcheggiare',
   utilitaria:'utilitaria|utilitarie|due volumi|segmento b|piccola utilitaria|compatta|compatte',
-  berlina:'berlina|berline|tre volumi|sedan|fastback',
+  berlina:'berlina|berline|sedan|fastback',
+  berlina2:'berlina 2 volumi|berlina due volumi|2 volumi|due volumi|hatchback|compatta 5 porte',
+  berlina3:'berlina 3 volumi|berlina tre volumi|tre volumi|3 volumi|sedan',
   monovolume:'monovolume|monovolumi|mpv|multispazio|minivan|people carrier',
   sportiva:'sportiva|sportive|auto sportiva|macchina sportiva|sportiveggianti|sportiva vera',
   commerciale:'commerciale|commerciali|furgone|furgoni|van|pick up|mezzo da lavoro|trasporto merci',
@@ -32,27 +34,36 @@ const ConnyNLU=(()=>{
  const fuels={bev:'elettrica|elettrico|elettriche|elettrici|bev|full electric|100 elettric|a batteria|solo elettrica',diesel:'diesel|gasolio|bluehdi|tdi',benzina:'benzina|benzine|puretech|tsi|tgdi',hybrid:'ibrida|ibrido|ibride|ibridi|hybrid|mhev|mild hybrid', 'full-hybrid':'full hybrid|full ibrida|full ibrido|hev|shs h','plug-in':'plug in|plugin|phev|dm i|dmi|shs p|ibrida ricaricabile',reev:'reev|range extender|e rev',gpl:'gpl|gas' };
  const gears={automatico:'automatico|automatica|automatiche|automatici|senza frizione|cambio auto|non voglio cambiare marcia|eat8|dsg|dct|edcs6|e dcs6|at8|cvt',manuale:'manuale|manuali|con frizione|cambio a mano|5 marce|6 marce'};
  const conds={usato:'usato|usata|usati|usate|seconda mano|auto aziendale|aziendale|preowned',km0:'km0|km 0|km zero|chilometri zero|chilometro zero|chilometraggio zero|zero chilometri|zero km|0 km|k m zero',nuovo:'nuovo|nuova|nuovi|nuove|pronta consegna'};
- const categoryName={'station wagon':'station wagon',suv:'SUV e crossover',city:'city car',utilitaria:'utilitarie',berlina:'berline',monovolume:'monovolume',sportiva:'auto sportive',commerciale:'veicoli commerciali',famiglia:'auto per famiglia',neopatentati:'auto per neopatentati',efficiente:'auto orientate al risparmio di carburante'};
+ const categoryName={'station wagon':'station wagon',suv:'SUV e crossover',city:'city car',utilitaria:'utilitarie',berlina:'berline',berlina2:'berline compatte a due volumi',berlina3:'berline a tre volumi',monovolume:'monovolume',sportiva:'auto sportive',commerciale:'veicoli commerciali',famiglia:'auto per famiglia',neopatentati:'auto per neopatentati',efficiente:'auto orientate al risparmio di carburante'};
  const brandSource=b=>'https://www.contauto.it/auto/nuove/'+slug(b)+'/';
  const rows=[];
  const add=(brand,model,category,fuel='',aliases='',opts={})=>rows.push({brand,model,key:brand+' '+model,categories:category.split('|'),fuels:fuel?fuel.split('|'):[],aliases:unique([norm(model),norm(brand+' '+model),...aliases.split('|').filter(Boolean).map(norm)]),slug:opts.slug||slug(model),source:opts.source||brandSource(brand),gear:opts.gear||'',seats:opts.seats||null,body:opts.body||'',sport:opts.sport||false});
  // Range evidence: Contauto official configurators (01–02/01/2027) and existing source-backed facts.
- add('Peugeot','208','utilitaria|city|neopatentati','benzina|hybrid|bev','e 208|duecentotto|duecento otto');
+ add('Peugeot','208','berlina|berlina2|utilitaria|city|neopatentati','benzina|hybrid|bev','e 208|duecentotto|duecento otto');
  add('Peugeot','2008','suv|famiglia','benzina|hybrid|bev','e 2008|duemilaotto|duemila otto');
- add('Peugeot','308','utilitaria|famiglia','hybrid|plug-in|bev','trecentotto|trecento otto');
+ add('Peugeot','308','berlina|berlina2|utilitaria|famiglia','hybrid|plug-in|bev','trecentotto|trecento otto');
  add('Peugeot','308 SW','station wagon|famiglia','hybrid|plug-in|bev','308 wagon|308 station wagon|e 308 sw|trecentotto sw',{slug:'308',body:'station wagon'});
  add('Peugeot','3008','suv|famiglia','hybrid|plug-in|bev','e 3008|tremilaotto|tremila otto');
  add('Peugeot','408','suv|berlina|famiglia','hybrid|bev','e 408');
  add('Peugeot','5008','suv|famiglia','hybrid|plug-in|bev','e 5008',{seats:7});
- add('Peugeot','E-Rifter','monovolume|famiglia','bev','rifter|e rifter',{slug:'rifter'});
+ add('Peugeot','E-Rifter','monovolume|famiglia','bev','e rifter',{slug:'e-rifter'});
+ add('Peugeot','Rifter','monovolume|famiglia|commerciale','benzina|diesel');
+ add('Peugeot','Rifter Long','monovolume|famiglia','diesel','rifter lungo',{slug:'rifter'});
+ add('Peugeot','Traveller','monovolume|famiglia','diesel|bev','e traveller');
  for(const m of ['Partner','Expert','Boxer'])add('Peugeot',m,'commerciale','diesel|bev','e '+m,{source:'https://www.contauto.it/veicoli-commerciali/peugeot/'});
- add('Citroën','C3','utilitaria|city|neopatentati','benzina|hybrid|bev','c 3|ec3|e c3');
+ add('Citroën','C3','berlina|berlina2|utilitaria|city|neopatentati','benzina|hybrid|bev','c 3|ec3|e c3');
  add('Citroën','C3 Aircross','suv|famiglia','benzina|hybrid|bev','c 3 aircross');
- add('Citroën','C4','utilitaria|famiglia','hybrid|bev','c 4|e c4');
+ add('Citroën','C4','berlina|berlina2|utilitaria|famiglia','hybrid|bev','c 4|e c4');
+ add('Citroën','C4 X','berlina|berlina3|famiglia','hybrid|bev','c4x|c 4 x|e c4 x');
+ add('Citroën','C5 X','berlina|suv|famiglia','hybrid','c5x|c 5 x');
  add('Citroën','C5 Aircross','suv|famiglia','hybrid|plug-in|bev','c 5 aircross');
- for(const m of ['Berlingo','Jumper'])add('Citroën',m,'commerciale','',m==='Berlingo'?'e berlingo':'',{source:'https://www.contauto.it/veicoli-commerciali/citroen/'});
- add('Škoda','Fabia','utilitaria|city|neopatentati','benzina');
- add('Škoda','Scala','utilitaria|famiglia','benzina');
+ add('Citroën','Berlingo','monovolume|famiglia|commerciale','diesel|bev','e berlingo');
+ add('Citroën','Berlingo M','monovolume|famiglia','diesel|bev','berlingo medio',{slug:'berlingo'});
+ add('Citroën','SpaceTourer','monovolume|famiglia','diesel|bev','spacetourer|space tourer|e spacetourer');
+ add('Citroën','Jumpy','commerciale|monovolume','diesel|bev','e jumpy',{source:'https://www.contauto.it/veicoli-commerciali/citroen/'});
+ add('Citroën','Jumper','commerciale','diesel|bev','e jumper',{source:'https://www.contauto.it/veicoli-commerciali/citroen/'});
+ add('Škoda','Fabia','berlina|berlina2|utilitaria|city|neopatentati','benzina');
+ add('Škoda','Scala','berlina|berlina2|utilitaria|famiglia','benzina');
  add('Škoda','Kamiq','suv|famiglia','benzina','kamiq|kamik');
  add('Škoda','Karoq','suv|famiglia','benzina|diesel','karok|karoq');
  add('Škoda','Kodiaq','suv|famiglia','benzina|diesel|hybrid|plug-in','kodiak|kodiaq',{seats:7});
@@ -61,33 +72,35 @@ const ConnyNLU=(()=>{
  add('Škoda','Enyaq Coupé','suv|famiglia','bev','enyaq coupe|enyaq coupé|enyak coupe',{gear:'automatico'});
  add('Škoda','Epiq','suv|city','bev','epiq|epik',{gear:'automatico'});
  add('Škoda','Peaq','suv|famiglia','bev','peaq|peak',{gear:'automatico',seats:7});
- add('Škoda','Octavia','berlina|famiglia','benzina|diesel');
+ add('Škoda','Octavia','berlina|berlina3|famiglia','benzina|diesel');
  add('Škoda','Octavia Wagon','station wagon|famiglia','benzina|diesel','octavia sw|octavia combi|octavia station wagon',{slug:'octavia',body:'station wagon',source:'https://www.contauto.it/auto/nuove/skoda/octavia/wagon-5-porte/2024/'});
- add('Škoda','Superb Wagon','station wagon|famiglia','benzina|diesel|hybrid','superb|superb sw|superb combi|superb station wagon',{slug:'superb',body:'station wagon'});
+ add('Škoda','Superb Wagon','station wagon|famiglia','benzina|diesel|hybrid|plug-in','superb|superb sw|superb combi|superb station wagon',{slug:'superb',body:'station wagon'});
  add('BYD','Atto 2','suv|famiglia','bev|plug-in','atto2|atto 2 dm i|atto2 dmi|atto 2 dmi');
  add('BYD','Atto 3 EVO','suv|famiglia','bev','atto 3|atto3|atto3 evo',{slug:'atto-3'});
- add('BYD','Dolphin Surf','city|utilitaria|neopatentati','bev','dolphin surf|dolphinsurf');
- add('BYD','Dolphin','utilitaria|city','bev');
- add('BYD','Dolphin G DM-i','utilitaria','plug-in','dolphin g|dolphing|dolphin g dmi',{slug:'dolphin-g-dm-i'});
- add('BYD','Seal','berlina','bev');
- add('BYD','Seal 6 DM-i','berlina|famiglia','plug-in','seal 6|seal6|seal 6 dmi',{slug:'seal-6-dm-i'});
+ add('BYD','Dolphin Surf','berlina|berlina2|city|utilitaria|neopatentati','bev','dolphin surf|dolphinsurf');
+ add('BYD','Dolphin','berlina|berlina2|utilitaria|city','bev');
+ add('BYD','Dolphin G DM-i','berlina|berlina2|utilitaria','plug-in','dolphin g|dolphing|dolphin g dmi',{slug:'dolphin-g-dm-i'});
+ add('BYD','Seal','berlina|berlina3','bev');
+ add('BYD','Seal 6 DM-i','berlina|berlina3|famiglia','plug-in','seal 6|seal6|seal 6 dmi',{slug:'seal-6-dm-i'});
  add('BYD','Seal 6 DM-i Touring','station wagon|famiglia','plug-in','seal 6 touring|seal6 touring|seal 6 sw|seal 6 dm i touring',{slug:'seal-6-dm-i',body:'station wagon'});
  add('BYD','Seal U','suv|famiglia','bev|plug-in','seal u dm i|sealu|seal u dmi');
  add('BYD','Sealion 7','suv|famiglia','bev','seal ion 7|sealion7');
- add('BYD','Han','berlina','bev');
+ add('BYD','Han','berlina|berlina3','bev');
+ add('BYD','Tang','suv|famiglia','bev','tang',{seats:7});
  add('Changan','Deepal S05','suv|famiglia','bev|plug-in|hybrid','deepal s5|s05|s5|s 05|dipal s05');
  add('Changan','Deepal S07','suv|famiglia','bev','deepal s7|s07|s7|s 07|dipal s07');
- add('Leapmotor','T03','city|utilitaria|neopatentati','bev','t 03|t3');
- add('Leapmotor','B03','city|utilitaria','bev','b 03');
+ add('Leapmotor','T03','berlina|berlina2|city|utilitaria|neopatentati','bev','t 03|t3');
+ add('Leapmotor','B03','berlina|berlina2|city|utilitaria','bev','b 03');
  add('Leapmotor','B03X','suv|famiglia','bev','b 03x|b03 x');
- add('Leapmotor','B05','utilitaria','bev','b 05');
+ add('Leapmotor','B05','berlina|berlina2|utilitaria|sportiva','bev','b 05');
  add('Leapmotor','B10','suv|famiglia','bev|reev','b 10');
  add('Leapmotor','C10','suv|famiglia','bev|reev','c 10');
  add('OMODA','5','suv|famiglia','benzina|hybrid|full-hybrid|bev','omoda5|omoda 5 ev|omoda 5 shs h');
  add('OMODA','7','suv|famiglia','plug-in','omoda7|omoda 7 shs p');
  add('OMODA','9','suv|famiglia','plug-in','omoda9|omoda 9 shs p');
- add('JAECOO','5','suv|famiglia','benzina|full-hybrid','jaecoo5|jaecoo 5 shs h');
- add('JAECOO','7','suv|famiglia','full-hybrid|plug-in','jaecoo7|jaecoo 7 shs h|jaecoo 7 shs p');
+ add('JAECOO','5','suv|famiglia','benzina|full-hybrid|bev','jaecoo5|jaecoo 5 shs h');
+ add('JAECOO','7','suv|famiglia','benzina|full-hybrid|plug-in','jaecoo7|jaecoo 7 shs h|jaecoo 7 shs p');
+ add('JAECOO','8','suv|famiglia','plug-in','jaecoo8|jaecoo 8 shs p');
  const brands=Object.keys(brandAliases);
  const mandates=brands.slice(0,8);
  // Damerau-Levenshtein, bounded to domain vocabulary (no fuzzy numeric model codes).
@@ -150,7 +163,7 @@ const ConnyNLU=(()=>{
  const empty=()=>({brand:'',model:null,categories:[],fuel:'',excludedFuel:'',gear:'',conditions:[],budget:null,maxKm:null,minSeats:null,trim:'',year:'',motor:'',last:'',active:false});
  function analyze(raw,prev=empty()){
    const q=normalize(raw),bs=brandOf(q),ms=modelsOf(q,bs,prev.brand),m=ms[0]||null;
-   let cats=find(q,formal);if(cats.includes('station wagon'))cats=cats.filter(c=>c!=='famiglia');
+   let cats=find(q,formal);if(cats.includes('station wagon'))cats=cats.filter(c=>c!=='famiglia');if(cats.includes('berlina2')||cats.includes('berlina3'))cats=cats.filter(c=>!['berlina','utilitaria'].includes(c));
    const fuel=fuelOf(q),gear=find(q,gears)[0]||'';let conditions=find(q,conds);if(prev.active&&/^(?:entrambe|tutte e due|entrambi|indifferente|qualsiasi|non importa|sia usato che km0|va bene tutto|una o l altra)$/.test(q))conditions=['usato','km0'];
    const budget=amount(raw,q,'budget'),km=amount(raw,q,'km');
    const kmMax=km??(/\b(pochi km|pochi chilometri|basso chilometraggio|chilometraggio basso|poco chilometrata|poco chilometrato)\b/.test(q)?30000:null);

@@ -51,9 +51,102 @@ const ConnyCatalog=(()=>{
    if(inflight)return inflight;
    // Same public resource for every user; single-flight and a bounded refresh interval.
    if(Date.now()-lastAttempt<30000)return;lastAttempt=Date.now();
-   const get=async u=>{let timer;try{const controller=new AbortController();timer=setTimeout(()=>controller.abort(),3500);const r=await fetch(u,{credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',signal:controller.signal,redirect:'error'});if(r.ok){const t=await r.text();if(t.length<2500000)setSnapshot(JSON.parse(t))}}catch{}finally{clearTimeout(timer)}};
-   inflight=Promise.all([get('./inventory.json'),get(RAW+'?v='+Math.floor(Date.now()/30000))]);try{await inflight}finally{inflight=null}
+   const get=async (u,accept=setSnapshot)=>{let timer;try{const controller=new AbortController();timer=setTimeout(()=>controller.abort(),3500);const r=await fetch(u,{credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',signal:controller.signal,redirect:'error'});if(r.ok){const t=await r.text();if(t.length<2500000)accept(JSON.parse(t))}}catch{}finally{clearTimeout(timer)}};
+   inflight=Promise.all([get('./inventory.json'),get(RAW+'?v='+Math.floor(Date.now()/30000)),get('./range.json',setRangeSnapshot),get(RANGE_RAW+'?v='+Math.floor(Date.now()/30000),setRangeSnapshot)]);try{await inflight}finally{inflight=null}
  }
+ // Public dealer list price snapshot. Never treat a list price as a stock offer.
+ const RANGE_RAW='https://raw.githubusercontent.com/leleconte/conny-preview/main/range.json';
+ const RANGE_MAX_AGE=72*60*60*1000;
+ let rangeSnapshot=[];
+ const rangeURL=/^https:\/\/www\.contauto\.it\/auto\/nuove\/(?:peugeot|citroen|skoda|byd|changan|leapmotor|omoda|jaecoo)\/[a-z0-9-]+\/[a-z0-9-]+\/20\d\d\/$/;
+ function setRangeSnapshot(data){
+   if(data?.schema!==1||!Array.isArray(data.records)||data.records.length>600)return false;
+   const records=[],seen=new Set();
+   for(const r of data.records){
+     const m=ConnyNLU.rows.find(x=>x.key===r?.key);
+     if(!m||typeof r.version!=='string'||!r.version.length||r.version.length>160||!rangeURL.test(r.url)||!r.url.includes('/nuove/'+dash(m.brand)+'/')||!Number.isInteger(r.price)||r.price<1000||r.price>5000000||!Object.hasOwn(ConnyNLU.fuelName,r.fuel)||!['','manuale','automatico'].includes(r.gear)||r.rangeKm!==null&&(!Number.isInteger(r.rangeKm)||r.rangeKm<10||r.rangeKm>1500)||r.seats!==null&&(!Number.isInteger(r.seats)||r.seats<2||r.seats>9)||!Number.isFinite(Date.parse(r.checkedAt))||Date.parse(r.checkedAt)>Date.now()+60000)return false;
+     const id=r.url+'|'+r.key+'|'+r.fuel+'|'+r.version;if(seen.has(id))return false;
+     seen.add(id);records.push({...r});
+   }
+   const merged=new Map(rangeSnapshot.map(r=>[r.url+'|'+r.key+'|'+r.fuel+'|'+r.version,r]));
+   // Prefer newer complete snapshots, never overwrite a new brand observation with an older one.
+   const latestByBrand=new Map();
+   for(const r of records){const b=r.url.split('/')[5];latestByBrand.set(b,Math.max(latestByBrand.get(b)||0,Date.parse(r.checkedAt)));}
+   for(const [b,t] of latestByBrand){
+     const existing=rangeSnapshot.filter(r=>r.url.split('/')[5]===b);
+     if(existing.some(r=>Date.parse(r.checkedAt)>t))continue;
+     for(const [id,r] of merged)if(r.url.split('/')[5]===b)merged.delete(id);
+     for(const r of records.filter(r=>r.url.split('/')[5]===b))merged.set(r.url+'|'+r.key+'|'+r.fuel+'|'+r.version,r);
+   }
+   rangeSnapshot=[...merged.values()];return true;
+ }
+ function clearRangeSnapshot(){rangeSnapshot=[];}
+ function rangeFresh(r){const age=Date.now()-Date.parse(r.checkedAt);return age>=-60000&&age<=RANGE_MAX_AGE;}
+ function shortlist(p,profile){
+   const choices=ConnyNLU.recommend(p),models=new Map(choices.map(m=>[m.key,m]));
+   const selectedConditions=p.conditions?.length?p.conditions:['nuovo','usato','km0'];
+   const daily=profile.dailyKm,charge=profile.charge,road=profile.use==='strada',city=profile.use==='citta';
+   const people=profile.people||1;
+   const needsCharge=f=>f==='bev'||f==='plug-in'||f==='reev';
+   const batteryNeed=daily===null||daily===undefined?null:daily/(road?0.60:city?0.80:0.70);
+   const fit=(r,m)=>{
+     if(!m||!Number.isInteger(r.price)||p.budget!==null&&p.budget!==undefined&&r.price>p.budget)return false;
+     if(p.fuel&&!ConnyNLU.fuelCompatible(p.fuel,[r.fuel])||p.excludedFuel&&ConnyNLU.fuelCompatible(p.excludedFuel,[r.fuel]))return false;
+     if(p.gear&&r.gear!==p.gear||p.trim&&!has(r.version,p.trim)||p.year&&!r.version.includes(p.year)||p.motor&&!has(r.version,p.motor))return false;
+     if(r.seats!==null&&r.seats<people||people>=5&&(!r.seats||r.seats<people))return false;
+     if(p.categories.includes('neopatentati')&&!r.neopatentati)return false;
+     if(p.categories.includes('efficiente')&&!p.fuel&&!['full-hybrid','hybrid','bev','plug-in','reev'].includes(r.fuel))return false;
+     if(r.condition==='nuovo'&&p.maxKm!==null&&p.maxKm!==undefined&&r.kind==='listing'&&(r.km===null||r.km>p.maxKm))return false;
+     if(r.fuel==='bev'){
+       if(charge==='no'&&!p.fuel)return false;
+       if(batteryNeed!==null&&(!r.rangeKm||r.rangeKm<batteryNeed))return false;
+     }
+     return true;
+   };
+   const rows=[];
+   if(selectedConditions.includes('nuovo')&&p.maxKm===null&&!p.year&&!p.categories.includes('neopatentati'))for(const r of rangeSnapshot){
+     const m=models.get(r.key);if(!rangeFresh(r)||!m)continue;
+     const offer={...r,condition:'nuovo',kind:'listino',neopatentati:false};if(fit(offer,m))rows.push({...offer,model:m});
+   }
+   // The public listings must be freshly observed, priced, and not reserved/sold.
+   if(freshState().fresh)for(const r of snapshot.vehicles){
+     if(!selectedConditions.includes(r.condition)||!['listed','available'].includes(r.status)||r.price===null)continue;
+     const m=choices.find(v=>sameModel(r,v));if(!m)continue;
+     if(p.maxKm!==null&&p.maxKm!==undefined&&(kmOf(r)===null||kmOf(r)>p.maxKm))continue;
+     if(p.year&&!r.year.includes(p.year))continue;
+     // Used vehicles may be older than the new range: never apply new WLTP figures to them.
+     // A quoted BEV range is required when the user gave a daily distance.
+     const rFuel=fuelOf(r),seats=r.seats||null;
+     const offer={key:m.key,price:r.price,version:r.version,url:r.url,fuel:rFuel,rangeKm:null,gear:gearboxOf(r),seats,kind:'listing',condition:r.condition,km:kmOf(r),checkedAt:snapshot.checkedAt,neopatentati:r.neopatentati};
+     if(fit(offer,m))rows.push({...offer,model:m});
+   }
+   function score(r){
+     const f=r.fuel;let n=0;
+     if(charge==='yes'&&f==='bev')n+=city?52:road?36:48;
+     else if(f==='bev'&&charge==='public')n+=city?33:18;
+     if(f==='plug-in')n+=charge==='yes'&&r.rangeKm&&daily!=null&&daily<=r.rangeKm*0.70?51:charge==='yes'?20:-12;
+     if(f==='reev')n+=charge==='yes'?20:5;
+     if(f==='full-hybrid')n+=city||!road?40:23;
+     if(f==='hybrid')n+=city||!road?30:20;
+     if(f==='diesel')n+=road&&daily>=70?55:road?31:daily>=70?20:-15;
+     if(f==='benzina')n+=daily!==null&&daily<=40?22:road&&daily>=90?0:12;
+     if(f==='bev'&&r.rangeKm&&daily!=null)n+=Math.min(16,(r.rangeKm-batteryNeed)/20);
+     if(p.categories.includes('berlina')&&r.model.categories.includes('berlina3'))n+=30;
+     if(people>=3&&r.model.categories.includes('famiglia'))n+=14;
+     if(people>=5&&r.seats>=people)n+=8;
+     if(city&&r.model.categories.includes('city'))n+=12;
+     if(road&&r.model.categories.includes('station wagon'))n+=10;
+     if(r.kind==='listing')n+=5;
+     // Favor value rather than spending the client's entire budget.
+     if(p.budget)n+=Math.max(0,20*(1-r.price/p.budget));
+     return n;
+   }
+   rows.sort((a,b)=>score(b)-score(a)||a.price-b.price||a.key.localeCompare(b.key));
+   const best=[],seen=new Set();
+   for(const r of rows){if(seen.has(r.key))continue;best.push(r);seen.add(r.key);if(best.length===2)break;}
+   return best;
+ }
+
  function detect(q,technical=false){const a=ConnyNLU.analyze(q);return a.route==='price'?'price':a.route==='stock'?'stock':'';}
  function condition(q){return ConnyNLU.find(ConnyNLU.normalize(q),ConnyNLU.conds)[0]||'';}
  function fuelOf(r){const x=norm(r.fuel+' '+r.version);if(/\b(reev|range extender)\b/.test(x))return 'reev';if(/\b(phev|plug in|dm i|shs p)\b/.test(x))return 'plug-in';if(/\b(full hybrid|shs h|hev)\b/.test(x))return 'full-hybrid';if(/\b(ibrid[ao]|hybrid|mhev)\b/.test(x))return 'hybrid';if(/\b(elettrica|elettrico|bev|electric)\b/.test(x))return 'bev';if(/\b(diesel|gasolio|bluehdi|tdi)\b/.test(x))return 'diesel';if(/\b(gpl)\b/.test(x))return 'gpl';if(/\b(benzina|puretech|tsi|tgdi)\b/.test(x))return 'benzina';return ''}
@@ -85,6 +178,7 @@ const ConnyCatalog=(()=>{
    const cats=new Set(candidates.flatMap(m=>m.categories));
    if(b){if(b!=='station wagon')cats.delete('station wagon');cats.add(b)}
    if(b==='station wagon'||b==='suv'||b==='monovolume')cats.add('famiglia');
+   if(b==='berlina')cats.add('berlina3');if(b==='utilitaria'){cats.add('berlina2');cats.add('berlina');}
    if(r.neopatentati)cats.add('neopatentati');else cats.delete('neopatentati');
    return cats;
  }
@@ -161,5 +255,5 @@ const ConnyCatalog=(()=>{
  }
  function resolveBrand(q){return ConnyNLU.brandOf(ConnyNLU.normalize(q))}
  function resolveModel(q,brand){const m=ConnyNLU.modelsOf(ConnyNLU.normalize(q),brand?[brand]:[])[0];return m?{...m,rows:[]}:null;}
- return {setSnapshot,clearSnapshot,refresh,detect,condition,query,listPrice,resolveModel,resolveBrand,linksFor,matches,freshState};
+ return {setSnapshot,clearSnapshot,refresh,detect,condition,query,listPrice,resolveModel,resolveBrand,linksFor,matches,freshState,setRangeSnapshot,clearRangeSnapshot,shortlist};
 })();
